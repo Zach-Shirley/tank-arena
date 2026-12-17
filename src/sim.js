@@ -59,7 +59,7 @@ function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 export function tankStats(t) {
   const c = CHASSIS[t.chassis], tier = t.tier;
   return {
-    speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1),
+    speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1) * (t.fireSlowT > 0 ? 0.82 : 1),
     maxHp: c.hp * (1 + 0.24 * tier),
     reload: c.reload * (tier >= 3 ? 0.8 : 1),
     dmg: c.dmg * (1 + 0.1 * tier) * 0.8,
@@ -80,7 +80,7 @@ export function createGame(opts = {}) {
     tanks: [], bullets: [], shapes: [], pickups: [], salvage: [], blocks: [], zones: [],
     events: [], over: false, result: null, player: null,
     teamScore: [0, 0], teamKills: [0, 0],
-    roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 40 + Math.round(D.bots * 0.6) : mode === 'zones' ? 300 : 0,
+    roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 15 + Math.round(D.bots * 0.6) : mode === 'zones' ? 300 : 0,
     pickupT: 2, bountyId: null, bountyT: 0,
     grid: null, botCount: opts.bots ?? D.bots, noPlayer: !!opts.noPlayer,
   };
@@ -98,14 +98,23 @@ export function createGame(opts = {}) {
     g.player = p;
   }
   const skillMix = D.mix;
-  const botTotal = g.botCount;
-  for (let i = 0; i < botTotal; i++) {
-    const r = rng(); const lvl = r < skillMix[0] ? 0 : r < skillMix[0] + skillMix[1] ? 1 : 2;
-    let team = null;
-    if (mode !== 'ffa') { const t0 = g.tanks.filter(t => t.team === 0).length, t1 = g.tanks.filter(t => t.team === 1).length; team = t0 <= t1 ? 0 : 1; }
-    const b = addTank(g, { name: pickName(g), chassis: CHASSIS_IDS[(rng() * 4) | 0], skill: lvl, team });
-    // Populate the board: bots start spread across tiers in FFA.
-    if (mode === 'ffa') { const s = Math.floor(Math.pow(rng(), 2.2) * D.head); setScore(b, s); }
+  const roll = () => { const r = rng(); return { lvl: r < skillMix[0] ? 0 : r < skillMix[0] + skillMix[1] ? 1 : 2, chassis: CHASSIS_IDS[(rng() * 4) | 0] }; };
+  if (mode === 'ffa') {
+    for (let i = 0; i < g.botCount; i++) {
+      const o = roll();
+      const b = addTank(g, { name: pickName(g), chassis: o.chassis, skill: o.lvl, team: null });
+      // Populate the board: bots start spread across tiers in FFA.
+      setScore(b, Math.floor(Math.pow(rng(), 2.2) * D.head));
+    }
+  } else {
+    // Both teams get the same roster of chassis and skills; the player takes one regular slot on Blue.
+    const size = Math.floor((g.botCount + (g.player ? 1 : 0)) / 2);
+    const roster = Array.from({ length: size }, roll);
+    let mine = -1;
+    if (g.player) { mine = roster.findIndex(o => o.chassis === g.player.chassis && o.lvl === 1); if (mine < 0) mine = roster.findIndex(o => o.lvl === 1); if (mine < 0) mine = 0; roster[mine] = { lvl: 1, chassis: g.player.chassis }; }
+    for (let i = 0; i < size; i++) {
+      for (const team of [0, 1]) { if (team === 0 && i === mine) continue; addTank(g, { name: pickName(g), chassis: roster[i].chassis, skill: roster[i].lvl, team, slot: i }); }
+    }
   }
   return g;
 }
@@ -123,7 +132,9 @@ function makeBlocks(g) {
   while (g.blocks.length < n && tries++ < 600) {
     const horiz = rng() < 0.5;
     const w = horiz ? 160 + rng() * 260 : 50 + rng() * 40, h = horiz ? 50 + rng() * 40 : 160 + rng() * 260;
-    const x = 150 + rng() * (W - 300 - w), y = 150 + rng() * (H - 300 - h);
+    const team = g.mode !== 'ffa';
+    // team modes: build the left half, then mirror it so both sides get the same cover
+    const x = team ? 420 + rng() * (W / 2 - 420 - w - 40) : 150 + rng() * (W - 300 - w), y = 150 + rng() * (H - 300 - h);
     const b = { x, y, w, h };
     const pad = 130;
     if (g.blocks.some(o => x < o.x + o.w + pad && x + w + pad > o.x && y < o.y + o.h + pad && y + h + pad > o.y)) continue;
@@ -131,8 +142,9 @@ function makeBlocks(g) {
       const cx = W / 2, cy = H / 2, zs = [[cx, cy * 0.45], [cx, cy], [cx, cy * 1.55]];
       if (zs.some(([zx, zy]) => circleRect(zx, zy, 260, b))) continue;
     }
-    if (g.mode !== 'ffa' && (x < 420 || x + w > W - 420)) continue;
+    if (team && (x < 420 || x + w > W / 2 - 40)) continue;
     g.blocks.push(b);
+    if (team) g.blocks.push({ x: W - x - w, y, w, h });
   }
 }
 
@@ -182,9 +194,9 @@ export function addTank(g, o) {
     kills: 0, lifeKills: 0, alive: true, respawnT: 0, grace: 3, lastHitT: 99, lastHitBy: null,
     born: g.time, deaths: 0, recoilT: 0, bestScore: 0,
     // bot
-    bot: o.isPlayer ? null : { skill: SKILLS[o.skill ?? 1], mode: 'farm', thinkT: 0, aimErr: 0, strafe: 1, strafeT: 0, dodgeT: 0, dodgeX: 0, dodgeY: 0, goal: null, target: null, threat: null, wanderX: 0, wanderY: 0, aggr: 0, stuckT: 0, lx: 0, ly: 0 },
+    bot: o.isPlayer ? null : { skill: SKILLS[o.skill ?? 1], mode: 'farm', thinkT: 0, aimErr: 0, strafe: 1, strafeT: 0, dodgeT: 0, dodgeX: 0, dodgeY: 0, goal: null, target: null, threat: null, wanderX: 0, wanderY: 0, aggr: 0, stuckT: 0, lx: 0, ly: 0, seen: {}, seenAt: {}, ignore: {}, chaseT0: 0, cover: null, bank: null },
   };
-  if (t.bot) t.bot.aggr = clamp(t.bot.skill.aggr + (g.rng() - 0.5) * 0.35, 0.15, 0.95);
+  if (t.bot) { t.bot.aggr = clamp(t.bot.skill.aggr + (g.rng() - 0.5) * 0.35, 0.15, 0.95); t.bot.slot = o.slot ?? ((g.rng() * 12) | 0); }
   setScore(t, 0);
   placeTank(g, t);
   g.tanks.push(t);
@@ -236,7 +248,11 @@ export function step(g, dt, input) {
   if (g.over) return;
   g.time += dt;
   rebuildGrid(g);
-  for (const t of g.tanks) {
+  // alternate the update direction each frame so no team always acts last
+  g.frame = (g.frame || 0) + 1;
+  const T = g.tanks, n = T.length, rev = g.frame & 1;
+  for (let i = 0; i < n; i++) {
+    const t = T[rev ? n - 1 - i : i];
     if (!t.alive) {
       t.respawnT -= dt;
       if (t.respawnT <= 0 && (!t.isPlayer || g.mode !== 'ffa')) respawn(g, t);
@@ -281,7 +297,7 @@ function accel(t, tvx, tvy, dt) {
 
 function tickTank(g, t, dt) {
   const st = tankStats(t);
-  t.reloadT -= dt; t.grace -= dt; t.lastHitT += dt; t.recoilT -= dt;
+  t.reloadT -= dt; t.grace -= dt; if (t.fireSlowT > 0) t.fireSlowT -= dt; t.lastHitT += dt; t.recoilT -= dt;
   for (const k in t.fx) if (t.fx[k] > 0) { t.fx[k] -= dt; if (t.fx[k] <= 0) { t.fx[k] = 0; if (k === 'shield') t.shieldHp = 0; } }
   t.x += t.vx * dt; t.y += t.vy * dt;
   const sp = Math.hypot(t.vx, t.vy);
@@ -326,7 +342,7 @@ function tryFire(g, t, st) {
     const bx = t.x + ca * (t.r + 14) - sa * off, by = t.y + sa * (t.r + 14) + ca * off;
     g.bullets.push({ x: bx, y: by, vx: Math.cos(a) * st.bs + t.vx * 0.3, vy: Math.sin(a) * st.bs + t.vy * 0.3, r: st.br, dmg: st.dmg * (s ? 0.7 : 1), owner: t, life: st.life, ric: t.fx.ricochet > 0, bounces: 0, bounced: false, chassis: t.chassis });
   }
-  t.vx -= ca * st.recoil; t.vy -= sa * st.recoil; t.recoilT = 0.1;
+  t.vx -= ca * st.recoil; t.vy -= sa * st.recoil; t.recoilT = 0.1; t.fireSlowT = 0.3;
   g.events.push({ type: 'fire', t });
   return true;
 }
@@ -395,7 +411,7 @@ export function damageTank(g, t, dmg, src, bullet) {
     if (dmg <= 0) return;
   }
   t.hp -= dmg; t.lastHitT = 0; t.lastHitBy = src;
-  g.events.push({ type: 'hit', t, src, dmg, x: t.x, y: t.y });
+  g.events.push({ type: 'hit', t, src, dmg, x: t.x, y: t.y, ric: !!(bullet && bullet.bounced) });
   if (t.hp <= 0) killTank(g, t, src, bullet);
 }
 
@@ -478,7 +494,9 @@ function stepPickups(g, dt) {
     g.pickupT = 2.5 + g.rng() * 2.5;
     let x, y, tries = 0;
     do { x = 150 + g.rng() * (g.W - 300); y = 150 + g.rng() * (g.H - 300); } while (inBlock(g, x, y, 40) && tries++ < 20);
-    g.pickups.push({ kind: PICKUP_IDS[(g.rng() * PICKUP_IDS.length) | 0], x, y, life: 40, r: 18, bob: g.rng() * TAU });
+    const kind = PICKUP_IDS[(g.rng() * PICKUP_IDS.length) | 0], bob = g.rng() * TAU;
+    g.pickups.push({ kind, x, y, life: 40, r: 18, bob });
+    if (g.mode !== 'ffa') g.pickups.push({ kind, x: g.W - x, y, life: 40, r: 18, bob });
   }
   for (let i = g.pickups.length - 1; i >= 0; i--) {
     const p = g.pickups[i]; p.life -= dt; p.bob += dt * 3;
@@ -563,13 +581,27 @@ function botThink(g, t, dt) {
     let ax = t.x - th.x, ay = t.y - th.y; const d = Math.hypot(ax, ay) || 1; ax /= d; ay /= d;
     // veer sideways a bit so the escape is not a straight line
     mx = ax + -ay * B.strafe * 0.45; my = ay + ax * B.strafe * 0.45;
-    if (B.goal) { const gx = B.goal.x - t.x, gy = B.goal.y - t.y, gd = Math.hypot(gx, gy) || 1; mx += gx / gd * 0.9; my += gy / gd * 0.9; }
-    if (d < range * 1.1) { aimAt = th; wantFire = true; }
+    if (B.goal) {
+      const gx = B.goal.x - t.x, gy = B.goal.y - t.y, gd = Math.hypot(gx, gy) || 1;
+      if (gd < 45 && !los(g, t.x, t.y, th.x, th.y)) { mx = my = 0; } // tucked in behind cover: sit still and heal
+      else { mx += gx / gd * 1.3; my += gy / gd * 1.3; }
+    }
+    // firing slows you, so a fleeing tank only shoots back when the chaser is right on it
+    aimAt = th; wantFire = d < range * 0.55;
+  } else if (B.mode === 'fight' && tg && !los(g, t.x, t.y, tg.x, tg.y) && !B.bank && B.seenAt[tg.id]) {
+    // lost sight: go to where the target was last seen, not where it really is
+    const lp = B.seenAt[tg.id], dx = lp.x - t.x, dy = lp.y - t.y, d = Math.hypot(dx, dy) || 1;
+    if (d > 40) { mx = dx / d; my = dy / d; }
+    aimAt = null;
   } else if (B.mode === 'fight' && tg) {
     const dx = tg.x - t.x, dy = tg.y - t.y, d = Math.hypot(dx, dy) || 1;
     const pref = range * (c.id === 'scout' ? 0.6 : c.id === 'bulwark' ? 0.75 : 0.8);
     const radial = clamp((d - pref) / 120, -1, 1);
     mx = dx / d * radial + -dy / d * B.strafe * 0.85; my = dy / d * radial + dx / d * B.strafe * 0.85;
+    if (B.cover && t.reloadT > st.reload * 0.3) { // duck behind the block while reloading, step out to shoot
+      const cx = B.cover.x - t.x, cy = B.cover.y - t.y, cd = Math.hypot(cx, cy) || 1;
+      if (cd > 30) { mx = cx / cd; my = cy / cd; } else { mx = my = 0; }
+    }
     aimAt = tg; wantFire = d < range * 1.15;
   } else if ((B.mode === 'pickup' || B.mode === 'zone' || B.mode === 'salvage' || B.mode === 'wander') && B.goal) {
     const dx = B.goal.x - t.x, dy = B.goal.y - t.y, d = Math.hypot(dx, dy) || 1;
@@ -599,7 +631,7 @@ function botThink(g, t, dt) {
       let ax = fx - nx, ay = fy - ny; let ad = Math.hypot(ax, ay);
       if (ad < 0.01) { ax = fx - (k.x + k.w / 2); ay = fy - (k.y + k.h / 2); ad = Math.hypot(ax, ay) || 1; }
       // slide along the face: steer perpendicular, toward the side the bot was already heading
-      const px = -ay / ad, py = ax / ad, side = (px * mx + py * my) >= 0 ? 1 : -1;
+      const px = -ay / ad, py = ax / ad, dot = px * mx + py * my, side = dot > 0.05 ? 1 : dot < -0.05 ? -1 : B.strafe;
       mx = mx * 0.3 + (ax / ad) * 0.7 + px * side * 0.9; my = my * 0.3 + (ay / ad) * 0.7 + py * side * 0.9;
     }
     const edge = 140;
@@ -617,7 +649,11 @@ function botThink(g, t, dt) {
     let px = aimAt.x, py = aimAt.y;
     const d = Math.hypot(px - t.x, py - t.y);
     if (aimAt.vx != null) { const tt = d / st.bs * S.lead; px += (aimAt.vx - t.vx * 0.3) * tt; py += (aimAt.vy - t.vy * 0.3) * tt; }
-    const want = Math.atan2(py - t.y, px - t.x) + B.aimErr;
+    let want = Math.atan2(py - t.y, px - t.x) + B.aimErr;
+    if (wantFire && !los(g, t.x, t.y, aimAt.x, aimAt.y)) {
+      if (B.bank != null && aimAt === B.target && (B.bank = bankAngle(g, t, aimAt, st)) != null) { want = B.bank + B.aimErr * 0.4; g.bankAims = (g.bankAims || 0) + 1; }
+      else wantFire = false; // no shooting into walls
+    }
     const diff = angDiff(t.aim, want), maxTurn = S.turn * dt;
     t.aim += clamp(diff, -maxTurn, maxTurn);
     if (wantFire && Math.abs(diff) < 0.18) tryFire(g, t, st);
@@ -638,7 +674,8 @@ function decide(g, t) {
     if (!e.alive || !isEnemy(g, t, e)) continue;
     const dx = e.x - t.x, dy = e.y - t.y, d = Math.hypot(dx, dy);
     if (d > view) continue;
-    if (!los(g, t.x, t.y, e.x, e.y)) continue;
+    if (los(g, t.x, t.y, e.x, e.y)) { B.seen[e.id] = g.time; B.seenAt[e.id] = { x: e.x, y: e.y }; }
+    else if (!(g.time - (B.seen[e.id] ?? -99) < 2.5) && !(t.fx.ricochet > 0 && d < 650)) continue; // remembers a tank that just ducked out of sight
     const eP = power(e), ratio = eP / (myP + 1);
     const ec = CHASSIS[e.chassis];
     const inTheirRange = d < ec.range * 1.15;
@@ -646,7 +683,7 @@ function decide(g, t) {
       const danger = ratio * (1 - d / view) * (e.lastHitBy === t || t.lastHitBy === e ? 1.4 : 1);
       if (danger > threatScore) { threatScore = danger; threat = e; }
     }
-    if (e.grace > 0) continue;
+    if (e.grace > 0 || (B.ignore[e.id] || 0) > g.time) continue;
     let val = (100 + e.score * 0.25 + (g.bountyId === e.id ? 600 : 0)) / (d + 400);
     val *= Math.pow(clamp(1.6 / (ratio + 0.4), 0.15, 1.4), 0.4 + 0.6 * S.lvl);
     if (e.tier <= t.tier - 2) val *= 0.45; // small fry: not worth chasing across the map
@@ -685,7 +722,17 @@ function decide(g, t) {
   B.threat = null;
   const engage = target && targetScore * (0.5 + B.aggr) > 0.55 && Math.hypot(target.x - t.x, target.y - t.y) < c.range * 1.25 + 120;
   if (pk && pkScore > 1.3 && !(engage && targetScore > 0.6)) { B.mode = 'pickup'; B.goal = pk; B.target = engage ? target : null; return; }
-  if (engage) { B.mode = 'fight'; B.target = target; return; }
+  if (engage) {
+    if (B.mode !== 'fight' || B.target !== target) { B.chaseT0 = g.time; }
+    // give up a long chase that is going nowhere (target running, no damage landed lately)
+    if (g.time - B.chaseT0 > 5 && !(target.lastHitBy === t && target.lastHitT < 3) && target.bot && target.bot.mode === 'flee' && S.lvl < 2 || g.time - B.chaseT0 > 9 && !(target.lastHitBy === t && target.lastHitT < 3)) {
+      B.ignore[target.id] = g.time + 6; B.mode = 'farm'; B.target = null; return;
+    }
+    B.mode = 'fight'; B.target = target;
+    B.cover = (S.lvl >= 1 && c.reload >= 0.6) ? coverFrom(g, t, target, 320) : null;
+    B.bank = t.fx.ricochet > 0 && !los(g, t.x, t.y, target.x, target.y) ? bankAngle(g, t, target, tankStats(t)) : null;
+    return;
+  }
   B.target = null;
   // salvage nearby
   let sv = null, svd = 700;
@@ -697,10 +744,10 @@ function decide(g, t) {
     for (const z of g.zones) {
       const d = Math.hypot(z.x - t.x, z.y - t.y);
       const need = z.owner !== t.team ? 2 : (t.team === 0 ? z.ctrl < 100 : z.ctrl > -100) ? 1.2 : 0.35;
-      const v = need / (d + 300) + (t.id % 3 === z.id ? 0.0008 : 0);
+      const v = need / (d + 300) + (B.slot % 3 === z.id ? 0.0008 : 0);
       if (v > bv) { bv = v; best = z; }
     }
-    if (best && (bv > 0.0012 || t.id % 4 !== 0)) { B.mode = 'zone'; B.goal = best; return; }
+    if (best && (bv > 0.0012 || B.slot % 4 !== 0)) { B.mode = 'zone'; B.goal = best; return; }
   }
   // farm shapes
   let sh = null, shv = 0;
@@ -715,8 +762,8 @@ function decide(g, t) {
   B.mode = 'wander';
 }
 
-function coverFrom(g, t, th) {
-  let best = null, bd = 650;
+function coverFrom(g, t, th, maxD = 650) {
+  let best = null, bd = maxD;
   for (const b of g.blocks) {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     let ux = cx - th.x, uy = cy - th.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
@@ -726,6 +773,32 @@ function coverFrom(g, t, th) {
     // the cover point must not be toward the threat
     if (Math.hypot(px - th.x, py - th.y) < Math.hypot(t.x - th.x, t.y - th.y) * 0.75) continue;
     if (d < bd) { bd = d; best = { x: px, y: py }; }
+  }
+  return best;
+}
+
+// Aim for a one-bounce ricochet off a block face or the arena wall. Returns an angle or null.
+export function bankAngle(g, t, e, st) {
+  const reach = st.bs * (st.life + 0.25);
+  let best = null, bestLen = reach;
+  const faces = [{ v: true, at: 0, lo: 0, hi: g.H, out: 1 }, { v: true, at: g.W, lo: 0, hi: g.H, out: -1 }, { v: false, at: 0, lo: 0, hi: g.W, out: 1 }, { v: false, at: g.H, lo: 0, hi: g.W, out: -1 }];
+  for (const b of g.blocks) {
+    if (Math.abs(b.x + b.w / 2 - t.x) > 700 || Math.abs(b.y + b.h / 2 - t.y) > 700) continue;
+    faces.push({ v: true, at: b.x, lo: b.y, hi: b.y + b.h, out: -1 }, { v: true, at: b.x + b.w, lo: b.y, hi: b.y + b.h, out: 1 }, { v: false, at: b.y, lo: b.x, hi: b.x + b.w, out: -1 }, { v: false, at: b.y + b.h, lo: b.x, hi: b.x + b.w, out: 1 });
+  }
+  for (const f of faces) {
+    // both shooter and target must be on the face's open side
+    const ts = f.v ? (t.x - f.at) * f.out : (t.y - f.at) * f.out, es = f.v ? (e.x - f.at) * f.out : (e.y - f.at) * f.out;
+    if (ts <= t.r || es <= 0) continue;
+    const mx = f.v ? 2 * f.at - e.x : e.x, my = f.v ? e.y : 2 * f.at - e.y; // mirror image of the target
+    const u = f.v ? (f.at - t.x) / (mx - t.x) : (f.at - t.y) / (my - t.y);
+    if (!(u > 0 && u < 1)) continue;
+    const hx = t.x + (mx - t.x) * u, hy = t.y + (my - t.y) * u, along = f.v ? hy : hx;
+    if (along < f.lo + 12 || along > f.hi - 12) continue;
+    const len = Math.hypot(mx - t.x, my - t.y); if (len >= bestLen) continue;
+    const ox = f.v ? f.out * 3 : 0, oy = f.v ? 0 : f.out * 3; // test just off the face
+    if (!los(g, t.x, t.y, hx + ox, hy + oy) || !los(g, hx + ox, hy + oy, e.x, e.y)) continue;
+    bestLen = len; best = Math.atan2(my - t.y, mx - t.x);
   }
   return best;
 }
