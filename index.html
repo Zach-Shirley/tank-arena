@@ -31,9 +31,10 @@
     <div id="modeDesc" class="hint"></div>
     <div class="label">Arena</div>
     <div id="diffs" class="seg"></div>
-    <div class="row two">
+    <div class="row three">
       <button id="btnGarage" class="ghost">🎨 Garage</button>
       <button id="btnAch" class="ghost">🏆 Medals <span id="achCount"></span></button>
+      <button id="btnRec" class="ghost">📜 Records</button>
     </div>
     <div id="bestLine" class="hint"></div>
     <div class="foot">WASD + mouse · twin-stick on touch · Esc pause · M mute</div>
@@ -55,6 +56,17 @@
     <h2>Medals</h2>
     <div id="achList" class="achList"></div>
     <div id="statsLine" class="hint"></div>
+    <button class="ghost back">Back</button>
+  </div>
+</div>
+
+<div id="rec" class="overlay hidden">
+  <div class="panel">
+    <h2>Records</h2>
+    <div class="label">Daily arena · last 7 days</div>
+    <div id="recDaily" class="recList"></div>
+    <div class="label">Best scores</div>
+    <div id="recBest" class="recGrid"></div>
     <button class="ghost back">Back</button>
   </div>
 </div>

@@ -117,7 +117,27 @@ function buildAch() {
   $('statsLine').textContent = `Games ${s.games} · Kills ${s.kills} · Best hull ${TIER_NAMES[s.bestTier]} · Pickups ${s.pickups} · Time played ${Math.round(s.playSecs / 60)} min`;
 }
 
-function show(id) { for (const o of ['menu', 'garage', 'ach', 'pause', 'end']) $(o).classList.toggle('hidden', o !== id); }
+function buildRecords() {
+  const box = $('recDaily'); box.innerHTML = '';
+  const today = new Date();
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const e = save.dailyLog.find(x => x.date === key), tw = TWISTS[(e && e.twist) || dailyInfo(key).twist];
+    const day = i === 0 ? 'Today' : i === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    const el = document.createElement('div'); el.className = 'rd' + (i === 0 ? ' today' : '') + (e ? '' : ' none');
+    el.innerHTML = e ? `<span>${day}</span><span>${tw.name}<br><small>${e.rank ? 'top #' + e.rank + ' · ' : ''}${e.kills != null ? e.kills + ' kills · ' : ''}${e.plays} play${e.plays === 1 ? '' : 's'}</small></span><b>${fmt(e.best)}</b>`
+      : `<span>${day}</span><span>${tw.name}<br><small>${i === 0 ? 'Not played yet' : 'Missed'}</small></span><b>–</b>`;
+    box.appendChild(el);
+  }
+  const g2 = $('recBest'); g2.innerHTML = '';
+  for (const d of ['easy', 'normal', 'hard']) g2.insertAdjacentHTML('beforeend', `<div><b>${fmt(save.best['ffa:' + d] || 0)}</b>FFA ${DIFFS[d].name}</div>`);
+  for (const m of ['teams', 'zones']) g2.insertAdjacentHTML('beforeend', `<div><b>${save.best['wins:' + m] || 0}</b>${MODES[m].name} wins</div>`);
+  const db = save.dailyLog.reduce((a, e) => Math.max(a, e.best), 0);
+  g2.insertAdjacentHTML('beforeend', `<div><b>${fmt(db)}</b>Best daily</div>`);
+}
+
+function show(id) { for (const o of ['menu', 'garage', 'ach', 'rec', 'pause', 'end']) $(o).classList.toggle('hidden', o !== id); }
 
 $('btnPlay').onclick = () => { unlock(); startGame(false); };
 $('btnDaily').onclick = () => { unlock(); startGame(true); };
@@ -125,6 +145,7 @@ $('name').addEventListener('input', () => { save.name = $('name').value.trim().s
 $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { unlock(); startGame(false); } e.stopPropagation(); });
 $('btnGarage').onclick = () => { unlock(); sfx.click(); buildGarage(); show('garage'); };
 $('btnAch').onclick = () => { unlock(); sfx.click(); buildAch(); show('ach'); };
+$('btnRec').onclick = () => { unlock(); sfx.click(); buildRecords(); show('rec'); };
 for (const b of document.querySelectorAll('.back')) b.onclick = () => { sfx.click(); buildMenu(); show('menu'); };
 $('btnResume').onclick = () => resume();
 $('btnRestart').onclick = () => startGame(playingDaily);
@@ -178,6 +199,10 @@ function endGame() {
     if (score > save.daily.best) save.daily.best = Math.floor(score);
     save.best[key] = save.daily.best;
     unlockAch('daily'); if (roundStats.topRank <= 3) unlockAch('dailyTop3');
+    let e = save.dailyLog.find(x => x.date === g.dailyKey);
+    if (!e) { e = { date: g.dailyKey, twist: g.twist, best: 0, rank: null, kills: 0, plays: 0 }; save.dailyLog.unshift(e); }
+    e.plays++; if (score >= e.best) { e.best = Math.floor(score); e.kills = p.kills; } if (e.rank == null || roundStats.topRank < e.rank) e.rank = roundStats.topRank;
+    save.dailyLog.sort((a, b) => (a.date < b.date ? 1 : -1)); save.dailyLog.length = Math.min(save.dailyLog.length, 30);
   } else if (isBest) save.best[key] = Math.floor(score);
   let title, sub;
   if (g.mode === 'ffa') {

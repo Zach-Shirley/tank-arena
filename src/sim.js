@@ -34,9 +34,9 @@ export const MODES = {
   zones: { name: 'Zones',        desc: 'Hold the three zones to score for your team.' },
 };
 export const DIFFS = {
-  easy:   { name: 'Easy',   bots: 20, mix: [0.7, 0.27, 0.03], size: 3900, head: 2200 },
-  normal: { name: 'Normal', bots: 30, mix: [0.3, 0.5, 0.2],   size: 4000, head: 4000 },
-  hard:   { name: 'Hard',   bots: 40, mix: [0.05, 0.35, 0.6], size: 3700, head: 6500 },
+  easy:   { name: 'Easy',   bots: 20, mix: [0.7, 0.27, 0.03], size: 3900, head: 2200, mercy: 0.25, pile: 0.6 },
+  normal: { name: 'Normal', bots: 30, mix: [0.3, 0.5, 0.2],   size: 4000, head: 4000, mercy: 0.4, pile: 0.5 },
+  hard:   { name: 'Hard',   bots: 40, mix: [0.05, 0.35, 0.6], size: 3700, head: 6500, mercy: 0.8, pile: 0.15 },
 };
 // Bot skill tiers: reaction (s), aim error (rad), lead factor, dodge chance, aggression, flee threshold, turret turn rate
 export const SKILLS = [
@@ -129,6 +129,7 @@ export function createGame(opts = {}) {
       for (const team of [0, 1]) { if (team === 0 && i === mine) continue; addTank(g, { name: pickName(g), chassis: roster[i].chassis, skill: roster[i].lvl, team, slot: i }); }
     }
   }
+  if (g.player) placeTank(g, g.player); // now that the bots exist, find the player a quiet spot
   return g;
 }
 
@@ -221,15 +222,21 @@ function setScore(t, s) { t.score = s; t.tier = tierFor(s); const st = tankStats
 
 function placeTank(g, t) {
   const { rng, W, H } = g;
-  let best = null, bestD = -1;
-  for (let i = 0; i < 14; i++) {
+  let best = null, bestD = -1e9;
+  const tries = g.mode === 'ffa' ? 36 : 14;
+  for (let i = 0; i < tries; i++) {
     let x, y;
     if (g.mode === 'ffa') { x = 120 + rng() * (W - 240); y = 120 + rng() * (H - 240); }
     else { x = t.team === 0 ? 120 + rng() * 260 : W - 380 + rng() * 260; y = 200 + rng() * (H - 400); }
     if (inBlock(g, x, y, t.r + 20)) continue;
-    let md = 1e9;
-    for (const o of g.tanks) if (o !== t && o.alive && (g.mode === 'ffa' || o.team !== t.team)) { const d = Math.hypot(o.x - x, o.y - y) - o.r * 8; if (d < md) md = d; }
-    if (md > bestD) { bestD = md; best = [x, y]; }
+    // score a spot by its nearest enemy and by how crowded it is (heavier tanks count more)
+    let md = 1e9, crowd = 0;
+    for (const o of g.tanks) if (o !== t && o.alive && (g.mode === 'ffa' || o.team !== t.team)) {
+      const d = Math.hypot(o.x - x, o.y - y); if (d < md) md = d;
+      if (d < 1000) crowd += (1 + o.tier * 0.4) * (1 - d / 1000);
+    }
+    const sc = Math.min(md, 900) * 2 - crowd * 160;
+    if (sc > bestD) { bestD = sc; best = [x, y]; }
   }
   if (!best) best = [W / 2, 120];
   t.x = best[0]; t.y = best[1]; t.vx = t.vy = 0;
@@ -262,6 +269,8 @@ export function step(g, dt, input) {
   if (g.over) return;
   g.time += dt;
   rebuildGrid(g);
+  for (const t of g.tanks) t.hunters = 0;
+  for (const t of g.tanks) if (t.alive && t.bot && t.bot.mode === 'fight' && t.bot.target && t.bot.target.alive) t.bot.target.hunters++;
   // alternate the update direction each frame so no team always acts last
   g.frame = (g.frame || 0) + 1;
   const T = g.tanks, n = T.length, rev = g.frame & 1;
@@ -704,6 +713,8 @@ function decide(g, t) {
     let val = (100 + e.score * 0.25 + (g.bountyId === e.id ? 600 : 0)) / (d + 400);
     val *= Math.pow(clamp(1.6 / (ratio + 0.4), 0.15, 1.4), 0.4 + 0.6 * S.lvl);
     if (e.tier <= t.tier - 2) val *= 0.45; // small fry: not worth chasing across the map
+    if (g.time - e.born < 12 && e.lastHitBy !== t && t.lastHitBy !== e) val *= DIFFS[g.diff].mercy; // leave fresh spawns alone unless they start it (less so on Hard)
+    if (e.hunters > 1) val /= 1 + DIFFS[g.diff].pile * (e.hunters - 1); // others are already on it
     if (t.lastHitBy === e && t.lastHitT < 3) val *= 1.8;
     if (e.isPlayer && g.diff === 'easy') val *= 0.8;
     if (val > targetScore) { targetScore = val; target = e; }

@@ -53,7 +53,7 @@ export function defaultSave() {
   return {
     v: 1, name: '', chassis: 'striker', mode: 'ffa', diff: 'normal', paint: 'sand', muted: false, seenHelp: false,
     ach: {}, stats: { kills: 0, deaths: 0, games: 0, pickups: 0, shield: 0, zones: 0, salvage: 0, chassisKills: {}, playSecs: 0, bestTier: 0 },
-    best: {}, daily: { date: '', best: 0, twist: '' },
+    best: {}, daily: { date: '', best: 0, twist: '' }, dailyLog: [],
   };
 }
 
@@ -64,7 +64,7 @@ export function loadSave() {
     if (!raw) return d;
     const s = JSON.parse(raw);
     // merge so older saves gain new fields
-    return { ...d, ...s, stats: { ...d.stats, ...(s.stats || {}), chassisKills: { ...(s.stats && s.stats.chassisKills) } }, ach: { ...(s.ach || {}) }, best: { ...(s.best || {}) }, daily: { ...d.daily, ...(s.daily || {}) } };
+    return { ...d, ...s, stats: { ...d.stats, ...(s.stats || {}), chassisKills: { ...(s.stats && s.stats.chassisKills) } }, ach: { ...(s.ach || {}) }, best: { ...(s.best || {}) }, daily: { ...d.daily, ...(s.daily || {}) }, dailyLog: Array.isArray(s.dailyLog) ? s.dailyLog : (s.daily && s.daily.date && s.daily.best ? [{ date: s.daily.date, twist: s.daily.twist, best: s.daily.best, rank: null, kills: null, plays: 1 }] : []) };
   } catch { return d; }
 }
 
