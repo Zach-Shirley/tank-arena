@@ -105,6 +105,13 @@ export function createGame(opts = {}) {
   const nShapes = Math.round(W * H / 52000);
   for (let i = 0; i < nShapes; i++) spawnShape(g);
   if (diff !== 'easy' || mode === 'ffa') for (let i = 0; i < (g.mods.relics || 1); i++) spawnShape(g, 'relic');
+  if (mode !== 'ffa') {
+    // team modes: keep the left half's shapes and mirror them, so both sides start with the same loot
+    const left = g.shapes.filter(s => s.x < W / 2);
+    g.shapes = [];
+    for (const s of left) { g.shapes.push(s); g.shapes.push({ ...s, id: g.nextId++, x: W - s.x, vx: -s.vx, spin: -s.spin, rot: Math.PI - s.rot }); }
+    for (const s of g.shapes) if (s.kind === 'relic') s.x = W / 2 + (s.x < W / 2 ? -40 : 40);
+  }
   initGrid(g);
   if (!g.noPlayer) {
     const p = addTank(g, { name: opts.name || 'You', chassis: opts.chassis || 'striker', isPlayer: true, team: mode === 'ffa' ? null : 0, paint: opts.paint || 'sand', decal: opts.decal || null });
