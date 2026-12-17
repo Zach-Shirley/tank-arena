@@ -12,6 +12,8 @@ h1 span{color:#ffb07a;font-size:22px}
 h2{font-size:24px;font-weight:900;text-align:center;color:#ff7a6f;margin-bottom:8px}
 button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
 .play{display:block;width:100%;margin:14px 0 10px;padding:15px;font-size:22px;font-weight:900;letter-spacing:3px;border-radius:14px;background:linear-gradient(180deg,#e0362e,#9c1a1f);box-shadow:0 6px 0 #5e0c10,0 10px 30px rgba(220,40,40,.35);color:#fff}
+.daily{display:block;width:100%;margin:0 0 10px;padding:10px 12px;border-radius:14px;background:linear-gradient(90deg,#3a2410,#2a1418);border:1px solid #c0702a;text-align:left}
+.daily b{display:block;font-size:15px;color:#ffcf70}.daily span{display:block;font-size:12px;color:#d8b8a0;margin-top:2px}
 .play:active{transform:translateY(3px);box-shadow:0 3px 0 #5e0c10}
 .ghost{padding:10px 12px;border-radius:12px;background:#2a1c22;border:1px solid #4a2830;font-weight:700}
 .ghost:hover{background:#352229}

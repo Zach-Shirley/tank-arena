@@ -1,4 +1,4 @@
-import { createGame, step, CHASSIS, CHASSIS_IDS, MODES, DIFFS, TIER_NAMES, PICKUPS, tankStats, rankOf } from './sim.js';
+import { createGame, step, CHASSIS, CHASSIS_IDS, MODES, DIFFS, TIER_NAMES, PICKUPS, TWISTS, TWIST_IDS, tankStats, rankOf } from './sim.js';
 import { drawWorld, drawHud, drawTank, fmt, TEAM_COLORS } from './render.js';
 import { loadSave, writeSave, PAINTS, ACHIEVEMENTS, paintById, paintUnlocked } from './meta.js';
 import { sfx, unlock, setMuted } from './audio.js';
@@ -34,6 +34,12 @@ function targetZoom() {
   return Math.max(0.32, Math.min(1.2, base));
 }
 
+// ---------- daily arena ----------
+function todayKey() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+export function dailyInfo(key = todayKey()) { const h = hashStr('tank-arena:' + key); return { key, seed: h & 0x7fffffff, twist: TWIST_IDS[h % TWIST_IDS.length] }; }
+let playingDaily = false;
+
 // ---------- menu ----------
 function buildMenu() {
   $('name').value = save.name || '';
@@ -66,6 +72,9 @@ function buildMenu() {
   }
   const got = ACHIEVEMENTS.filter(a => save.ach[a.id]).length;
   $('achCount').textContent = `${got}/${ACHIEVEMENTS.length}`;
+  const di = dailyInfo(), T = TWISTS[di.twist];
+  const dBest = save.daily.date === di.key ? save.daily.best : 0;
+  $('dailyInfo').textContent = `${T.name}: ${T.desc} Free-for-all, Normal, same map all day.${dBest ? ' Today\'s best ' + fmt(dBest) + '.' : ''}`;
   const best = save.best[save.mode + ':' + save.diff];
   $('bestLine').textContent = best ? `Best here: ${fmt(best)}` + (save.mode !== 'ffa' && save.best['wins:' + save.mode] ? ` · ${save.best['wins:' + save.mode]} wins` : '') : '';
 }
@@ -110,16 +119,17 @@ function buildAch() {
 
 function show(id) { for (const o of ['menu', 'garage', 'ach', 'pause', 'end']) $(o).classList.toggle('hidden', o !== id); }
 
-$('btnPlay').onclick = () => { unlock(); startGame(); };
+$('btnPlay').onclick = () => { unlock(); startGame(false); };
+$('btnDaily').onclick = () => { unlock(); startGame(true); };
 $('name').addEventListener('input', () => { save.name = $('name').value.trim().slice(0, 14); writeSave(save); });
-$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { unlock(); startGame(); } e.stopPropagation(); });
+$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { unlock(); startGame(false); } e.stopPropagation(); });
 $('btnGarage').onclick = () => { unlock(); sfx.click(); buildGarage(); show('garage'); };
 $('btnAch').onclick = () => { unlock(); sfx.click(); buildAch(); show('ach'); };
 for (const b of document.querySelectorAll('.back')) b.onclick = () => { sfx.click(); buildMenu(); show('menu'); };
 $('btnResume').onclick = () => resume();
-$('btnRestart').onclick = () => startGame();
+$('btnRestart').onclick = () => startGame(playingDaily);
 $('btnQuit').onclick = () => toMenu();
-$('btnAgain').onclick = () => startGame();
+$('btnAgain').onclick = () => startGame(playingDaily);
 $('btnEndMenu').onclick = () => toMenu();
 $('btnPause').onclick = () => { if (state === 'play') pause(); else if (state === 'pause') resume(); };
 $('btnMute').onclick = () => toggleMute();
@@ -133,16 +143,21 @@ function startDemo() {
   V.camX = g.W / 2; V.camY = g.H / 2; V.zoom = 0.6;
 }
 
-function startGame() {
+function startGame(daily = false, twistOverride = null) {
   sfx.click();
   const name = (save.name || '').trim() || 'You';
-  g = createGame({ mode: save.mode, diff: save.diff, chassis: save.chassis, name, paint: save.paint });
+  playingDaily = !!daily;
+  const di = dailyInfo();
+  g = daily ? createGame({ mode: 'ffa', diff: 'normal', seed: di.seed, twist: twistOverride || di.twist, chassis: save.chassis, name, paint: save.paint })
+    : createGame({ mode: save.mode, diff: save.diff, chassis: save.chassis, name, paint: save.paint });
+  g.dailyKey = daily ? di.key : null;
   ui.particles.length = 0; ui.floaters.length = 0; ui.feed.length = 0; ui.marks.length = 0; ui.banner = null;
   V.camX = g.player.x; V.camY = g.player.y; V.zoom = targetZoom();
   roundStats = { kills: 0, start: 0, topRank: 99, salvage: 0, shapes: 0, pickups: 0, bestScore: 0, killedBy: null, captures: 0, lifeStart: 0 };
   save.stats.games++; writeSave(save);
   state = 'play'; show(null); $('hudBtns').classList.remove('hidden');
   const help = ui.touchMode ? 'Left thumb drives · right thumb aims and fires' : 'WASD drive · mouse aims · click or hold to fire · E auto-fire';
+  if (daily) banner('★ ' + TWISTS[g.twist].name, TWISTS[g.twist].desc, '#ffcf70', 4); else
   banner(MODES[g.mode].name, save.seenHelp ? 'Shoot crates and gems to grow your hull' : help, '#ff8a6f', save.seenHelp ? 2.5 : 6);
   if (!save.seenHelp) { save.seenHelp = true; writeSave(save); setTimeout(() => { if (state === 'play') banner('Grow by score', 'Heavier hulls come automatically. Firing slows you a little, so stop shooting to escape.', '#ffe066', 5); }, 6500); }
   ui.showStickHint = true;
@@ -155,13 +170,18 @@ function toMenu() { state = 'menu'; $('hudBtns').classList.add('hidden'); buildM
 function endGame() {
   state = 'end';
   const p = g.player;
-  const key = g.mode + ':' + g.diff;
+  const key = g.dailyKey ? 'daily:' + g.dailyKey : g.mode + ':' + g.diff;
   const score = g.mode === 'ffa' ? roundStats.bestScore : p.bestScore;
   const isBest = score > (save.best[key] || 0);
-  if (isBest) save.best[key] = Math.floor(score);
+  if (g.dailyKey) {
+    if (save.daily.date !== g.dailyKey) save.daily = { date: g.dailyKey, best: 0, twist: g.twist };
+    if (score > save.daily.best) save.daily.best = Math.floor(score);
+    save.best[key] = save.daily.best;
+    unlockAch('daily'); if (roundStats.topRank <= 3) unlockAch('dailyTop3');
+  } else if (isBest) save.best[key] = Math.floor(score);
   let title, sub;
   if (g.mode === 'ffa') {
-    title = 'Destroyed';
+    title = g.dailyKey ? '★ Daily: destroyed' : 'Destroyed';
     sub = roundStats.killedBy ? `by ${roundStats.killedBy}` : 'Your tank was destroyed';
   } else {
     const r = g.result, my = p.team;
@@ -172,7 +192,7 @@ function endGame() {
   writeSave(save);
   $('endTitle').textContent = title; $('endSub').textContent = sub + (isBest && score > 0 ? ' · New best!' : '');
   const secs = Math.round(g.time - (g.mode === 'ffa' ? roundStats.lifeStart : 0));
-  const cells = [[fmt(Math.floor(score)), 'Best score'], [p.kills, 'Tanks destroyed'], [g.mode === 'ffa' ? '#' + roundStats.topRank : roundStats.captures, g.mode === 'ffa' ? 'Top rank' : 'Zones helped'], [`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, 'Time'], [TIER_NAMES[roundStats.maxTier || 0], 'Heaviest hull'], [fmt(save.best[key] || 0), 'Best here']];
+  const cells = [[fmt(Math.floor(score)), 'Best score'], [p.kills, 'Tanks destroyed'], [g.mode === 'ffa' ? '#' + roundStats.topRank : roundStats.captures, g.mode === 'ffa' ? 'Top rank' : 'Zones helped'], [`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, 'Time'], [TIER_NAMES[roundStats.maxTier || 0], 'Heaviest hull'], [fmt(save.best[key] || 0), g.dailyKey ? "Today's best" : 'Best here']];
   $('endStats').innerHTML = cells.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
   setTimeout(() => { if (state === 'end') show('end'); }, g.mode === 'ffa' ? 1100 : 600);
 }
@@ -298,7 +318,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'escape' || k === 'p') { if (state === 'play') pause(); else if (state === 'pause') resume(); return; }
   if (k === 'm') { toggleMute(); return; }
   if (k === 'e' && state === 'play') { autoFire = !autoFire; $('btnAuto').classList.toggle('on', autoFire); return; }
-  if (k === 'enter' && state === 'end') { startGame(); return; }
+  if (k === 'enter' && state === 'end') { startGame(playingDaily); return; }
   if (k === ' ' && state === 'play') e.preventDefault();
   keys.add(k);
 });

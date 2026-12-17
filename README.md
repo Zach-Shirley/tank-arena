@@ -10,11 +10,12 @@ A top-down tank shooter against 20–40 bots, in the browser. No server, no acco
 - Grab pickups lying on the map: Spread Shot, Shield, Ricochet, Overdrive and Repair.
 - Twist: **Salvage & Bounty.** Destroyed tanks burst into salvage that anyone can grab, so every fight draws scavengers. The Free-for-all leader wears a bounty crown that pays more the longer they lead.
 - Modes: Free-for-all, Teams (first to the kill target) and Zones (hold A, B, C).
+- ★ Daily arena: the same map all day (seeded by your local date) with one rotating twist: Bank Holiday (every shell ricochets), Glass Cannons, Pickup Storm, Heavy Start, Relic Rush or Overdrive. Your best for the day is saved.
 - Arenas: Easy (20 bots), Normal (30), Hard (40). Bots have three skill levels and dodge, kite and flee.
-- 18 medals unlock 18 paints in the Garage.
+- 20 medals unlock 20 paints in the Garage.
 
 Controls: WASD + mouse (click or hold to fire, E auto-fire), or twin-stick touch. Esc pauses, M mutes.
 
-Plain HTML/JS modules, no build step. `node scripts/sim.mjs ffa normal 120 3` runs a headless bots-only balance sim.
+Plain HTML/JS modules, no build step. Headless tools: `node scripts/sim.mjs ffa normal 120 3` (bots-only balance), `node scripts/survive.mjs normal 1 24` (stand-in player survival), `node scripts/fair.mjs zones normal 12` (team fairness sweep).
 
 All rights reserved; source is public to read.

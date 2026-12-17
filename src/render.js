@@ -1,5 +1,5 @@
 // Canvas renderer for Tank Arena.io
-import { CHASSIS, SHAPES, PICKUPS, TIERS, TIER_NAMES, tankStats, leaderboard, rankOf } from './sim.js';
+import { CHASSIS, SHAPES, PICKUPS, TIERS, TIER_NAMES, TWISTS, tankStats, leaderboard, rankOf } from './sim.js';
 import { paintById } from './meta.js';
 
 const TEAM = [{ body: '#3f86ff', dark: '#1d4aa8', name: 'Blue' }, { body: '#ff4a4a', dark: '#a11d1d', name: 'Red' }];
@@ -25,7 +25,7 @@ export function drawTank(ctx, g, t, time, opts = {}) {
   const col = opts.colors || tankColors(g, t);
   const r = t.r, c = CHASSIS[t.chassis];
   ctx.save(); ctx.translate(t.x, t.y);
-  if (t.grace > 0 && !opts.preview) ctx.globalAlpha = 0.45 + 0.35 * Math.sin(time * 18);
+  if (t.grace > 0 && !opts.preview) ctx.globalAlpha = 0.6 + 0.3 * Math.sin(time * 18);
   // speed trail
   if (t.fx.speed > 0) { ctx.save(); ctx.rotate(Math.atan2(t.vy, t.vx)); ctx.fillStyle = 'rgba(125,255,138,0.18)'; ctx.beginPath(); ctx.moveTo(-r * 0.6, -r * 0.8); ctx.lineTo(-r * 2.6, 0); ctx.lineTo(-r * 0.6, r * 0.8); ctx.fill(); ctx.restore(); }
   // hull
@@ -272,6 +272,11 @@ export function drawHud(ctx, g, V, ui) {
     ctx.fillStyle = '#fff'; ctx.font = '700 11px system-ui,sans-serif'; ctx.fillText(`${PK_ICON[k]} ${PICKUPS[k].name}`, x, y + 15);
   });
 
+  if (g.twist) {
+    const tx = small ? 10 + 60 : w / 2, ty = small ? 58 + mh + 14 : 22;
+    ctx.font = '800 12px system-ui,sans-serif'; ctx.textAlign = small ? 'left' : 'center'; ctx.fillStyle = '#ffcf70';
+    ctx.fillText('★ DAILY · ' + TWISTS[g.twist].name.toUpperCase(), small ? 10 : tx, ty);
+  }
   // mode header
   if (g.mode !== 'ffa') {
     const left = Math.max(0, g.roundLen - g.time), mm = Math.floor(left / 60), ss = Math.floor(left % 60);
@@ -287,7 +292,7 @@ export function drawHud(ctx, g, V, ui) {
   }
   // kill feed
   ctx.textAlign = small ? 'left' : 'left'; ctx.font = '600 12px system-ui,sans-serif';
-  const kx = 10, ky = small ? 58 + hdr + mh + 18 : 64;
+  const kx = 10, ky = small ? 58 + hdr + mh + 18 + (g.twist ? 16 : 0) : 64;
   ui.feed.slice(-4).forEach((k, i) => { ctx.globalAlpha = Math.min(1, k.life); ctx.fillStyle = k.me ? '#ffe066' : '#ddd'; ctx.fillText(k.text, kx, ky + i * 16); });
   ctx.globalAlpha = 1;
   // bounty arrow
@@ -306,7 +311,13 @@ export function drawHud(ctx, g, V, ui) {
     ctx.globalAlpha = Math.min(1, ui.banner.life * 1.5);
     ctx.font = `900 ${small ? 22 : 30}px system-ui,sans-serif`; ctx.textAlign = 'center';
     ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(ui.banner.text, w / 2, h * 0.3); ctx.fillStyle = ui.banner.c || '#ffe066'; ctx.fillText(ui.banner.text, w / 2, h * 0.3);
-    if (ui.banner.sub) { ctx.font = `700 ${small ? 13 : 15}px system-ui,sans-serif`; ctx.lineWidth = 4; ctx.strokeText(ui.banner.sub, w / 2, h * 0.3 + 26); ctx.fillStyle = '#eee'; ctx.fillText(ui.banner.sub, w / 2, h * 0.3 + 26); }
+    if (ui.banner.sub) {
+      ctx.font = `700 ${small ? 13 : 15}px system-ui,sans-serif`; ctx.lineWidth = 4;
+      const lines = [], maxW = Math.min(w - 28, 560); let cur = '';
+      for (const word of ui.banner.sub.split(' ')) { const tryL = cur ? cur + ' ' + word : word; if (ctx.measureText(tryL).width > maxW && cur) { lines.push(cur); cur = word; } else cur = tryL; }
+      if (cur) lines.push(cur);
+      lines.forEach((ln, i) => { const y = h * 0.3 + 26 + i * (small ? 17 : 19); ctx.strokeText(ln, w / 2, y); ctx.fillStyle = '#eee'; ctx.fillText(ln, w / 2, y); });
+    }
     ctx.globalAlpha = 1;
   }
   // respawn countdown

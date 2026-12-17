@@ -21,6 +21,8 @@ export const PAINTS = [
   { id: 'prism',    name: 'Prism',     body: '#ff7ad9', dark: '#8a2f7a', ach: 'versatile', pattern: 'prism' },
   { id: 'midnight', name: 'Midnight',  body: '#26345c', dark: '#111a33', ach: 'veteran', pattern: 'stars' },
   { id: 'bronze',   name: 'Bronze',    body: '#b9824a', dark: '#6e4620', ach: 'salvager', pattern: 'shine' },
+  { id: 'sunrise',  name: 'Sunrise',   body: '#ff9a3c', dark: '#a8431a', ach: 'daily', pattern: 'stripe' },
+  { id: 'aurora',   name: 'Aurora',    body: '#43e0c0', dark: '#3a3a9a', ach: 'dailyTop3', pattern: 'prism' },
   { id: 'bounty',   name: 'Wanted',    body: '#3b3b3b', dark: '#1a1a1a', ach: 'bountyHunter', pattern: 'skull' },
 ];
 
@@ -43,13 +45,15 @@ export const ACHIEVEMENTS = [
   { id: 'versatile',    name: 'Versatile',       desc: 'Destroy a tank with every chassis.' },
   { id: 'veteran',      name: 'Veteran',         desc: 'Destroy 100 tanks (total).' },
   { id: 'salvager',     name: 'Salvager',        desc: 'Collect 3,000 score of salvage (total).' },
+  { id: 'daily',        name: 'Daily Driver',    desc: 'Play a Daily arena to the end.' },
+  { id: 'dailyTop3',    name: 'Daily Podium',    desc: 'Reach the top 3 in a Daily arena.' },
 ];
 
 export function defaultSave() {
   return {
     v: 1, name: '', chassis: 'striker', mode: 'ffa', diff: 'normal', paint: 'sand', muted: false, seenHelp: false,
     ach: {}, stats: { kills: 0, deaths: 0, games: 0, pickups: 0, shield: 0, zones: 0, salvage: 0, chassisKills: {}, playSecs: 0, bestTier: 0 },
-    best: {},
+    best: {}, daily: { date: '', best: 0, twist: '' },
   };
 }
 
@@ -60,7 +64,7 @@ export function loadSave() {
     if (!raw) return d;
     const s = JSON.parse(raw);
     // merge so older saves gain new fields
-    return { ...d, ...s, stats: { ...d.stats, ...(s.stats || {}), chassisKills: { ...(s.stats && s.stats.chassisKills) } }, ach: { ...(s.ach || {}) }, best: { ...(s.best || {}) } };
+    return { ...d, ...s, stats: { ...d.stats, ...(s.stats || {}), chassisKills: { ...(s.stats && s.stats.chassisKills) } }, ach: { ...(s.ach || {}) }, best: { ...(s.best || {}) }, daily: { ...d.daily, ...(s.daily || {}) } };
   } catch { return d; }
 }
 

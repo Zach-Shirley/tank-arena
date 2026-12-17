@@ -4,7 +4,7 @@ export const CHASSIS = {
   scout:   { id: 'scout',   name: 'Scout',   desc: 'Fast and light. Rapid pellets.',       speed: 275, hp: 100, reload: 0.19, bs: 660,  dmg: 9.4, br: 6,  life: 0.9,  recoil: 6,  range: 360 },
   striker: { id: 'striker', name: 'Striker', desc: 'Balanced cannon. Good at everything.',   speed: 228, hp: 115, reload: 0.36, bs: 690,  dmg: 14,  br: 8,  life: 1.05, recoil: 12, range: 420 },
   bulwark: { id: 'bulwark', name: 'Bulwark', desc: 'Slow and tough. Heavy shells.',          speed: 188, hp: 190, reload: 0.68, bs: 540,  dmg: 31,  br: 11, life: 1.15, recoil: 26, range: 300 },
-  lancer:  { id: 'lancer',  name: 'Lancer',  desc: 'Rail cannon. Hits hard from far away.',  speed: 206, hp: 90,  reload: 1.0,  bs: 1050, dmg: 32,  br: 7,  life: 1.25, recoil: 34, range: 640 },
+  lancer:  { id: 'lancer',  name: 'Lancer',  desc: 'Rail cannon. Hits hard from far away.',  speed: 206, hp: 95,  reload: 0.95, bs: 1050, dmg: 32,  br: 7,  life: 1.25, recoil: 34, range: 640 },
 };
 export const CHASSIS_IDS = Object.keys(CHASSIS);
 
@@ -36,7 +36,7 @@ export const MODES = {
 export const DIFFS = {
   easy:   { name: 'Easy',   bots: 20, mix: [0.7, 0.27, 0.03], size: 3900, head: 2200 },
   normal: { name: 'Normal', bots: 30, mix: [0.3, 0.5, 0.2],   size: 4000, head: 4000 },
-  hard:   { name: 'Hard',   bots: 40, mix: [0.05, 0.35, 0.6], size: 4100, head: 6500 },
+  hard:   { name: 'Hard',   bots: 40, mix: [0.05, 0.35, 0.6], size: 3700, head: 6500 },
 };
 // Bot skill tiers: reaction (s), aim error (rad), lead factor, dodge chance, aggression, flee threshold, turret turn rate
 export const SKILLS = [
@@ -56,13 +56,25 @@ const TAU = Math.PI * 2;
 function angDiff(a, b) { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
+// Daily arena twists: one per day, applied to every tank.
+export const TWISTS = {
+  ricochet: { name: 'Bank Holiday',   desc: 'Every shell ricochets off walls and blocks.', ric: true },
+  glass:    { name: 'Glass Cannons',  desc: 'All shells hit 70% harder.', dmg: 1.7 },
+  storm:    { name: 'Pickup Storm',   desc: 'Three times the pickups, and they last longer.', pickupMul: 3, durMul: 1.5 },
+  heavy:    { name: 'Heavy Start',    desc: 'Every tank starts in a Heavy hull.', startScore: 1500 },
+  relics:   { name: 'Relic Rush',     desc: 'Four relics in the arena, and they come back fast.', relics: 4 },
+  overdrive:{ name: 'Overdrive',      desc: 'Everything is faster: tanks move and reload quicker.', speed: 1.25, reload: 0.8 },
+};
+export const TWIST_IDS = Object.keys(TWISTS);
+const NO_MODS = {};
+
 export function tankStats(t) {
-  const c = CHASSIS[t.chassis], tier = t.tier;
+  const c = CHASSIS[t.chassis], tier = t.tier, M = t.mods || NO_MODS;
   return {
-    speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1) * (t.fireSlowT > 0 ? 0.82 : 1),
+    speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1) * (t.fireSlowT > 0 ? 0.82 : 1) * (M.speed || 1),
     maxHp: c.hp * (1 + 0.24 * tier),
-    reload: c.reload * (tier >= 3 ? 0.8 : 1),
-    dmg: c.dmg * (1 + 0.1 * tier) * 0.8,
+    reload: c.reload * (tier >= 3 ? 0.8 : 1) * (M.reload || 1),
+    dmg: c.dmg * (1 + 0.1 * tier) * 0.8 * (M.dmg || 1),
     bs: c.bs, br: c.br * (1 + 0.08 * tier), life: c.life, recoil: c.recoil,
     r: 24 + 3.6 * tier,
   };
@@ -83,6 +95,7 @@ export function createGame(opts = {}) {
     roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 15 + Math.round(D.bots * 0.6) : mode === 'zones' ? 300 : 0,
     pickupT: 2, bountyId: null, bountyT: 0,
     grid: null, botCount: opts.bots ?? D.bots, noPlayer: !!opts.noPlayer,
+    twist: opts.twist || null, mods: opts.twist ? TWISTS[opts.twist] : NO_MODS,
   };
   makeBlocks(g);
   if (mode === 'zones') {
@@ -91,7 +104,7 @@ export function createGame(opts = {}) {
   }
   const nShapes = Math.round(W * H / 52000);
   for (let i = 0; i < nShapes; i++) spawnShape(g);
-  if (diff !== 'easy' || mode === 'ffa') spawnShape(g, 'relic');
+  if (diff !== 'easy' || mode === 'ffa') for (let i = 0; i < (g.mods.relics || 1); i++) spawnShape(g, 'relic');
   initGrid(g);
   if (!g.noPlayer) {
     const p = addTank(g, { name: opts.name || 'You', chassis: opts.chassis || 'striker', isPlayer: true, team: mode === 'ffa' ? null : 0, paint: opts.paint || 'sand', decal: opts.decal || null });
@@ -104,7 +117,7 @@ export function createGame(opts = {}) {
       const o = roll();
       const b = addTank(g, { name: pickName(g), chassis: o.chassis, skill: o.lvl, team: null });
       // Populate the board: bots start spread across tiers in FFA.
-      setScore(b, Math.floor(Math.pow(rng(), 2.2) * D.head));
+      setScore(b, (g.mods.startScore || 0) + Math.floor(Math.pow(rng(), 2.2) * D.head));
     }
   } else {
     // Both teams get the same roster of chassis and skills; the player takes one regular slot on Blue.
@@ -196,8 +209,9 @@ export function addTank(g, o) {
     // bot
     bot: o.isPlayer ? null : { skill: SKILLS[o.skill ?? 1], mode: 'farm', thinkT: 0, aimErr: 0, strafe: 1, strafeT: 0, dodgeT: 0, dodgeX: 0, dodgeY: 0, goal: null, target: null, threat: null, wanderX: 0, wanderY: 0, aggr: 0, stuckT: 0, lx: 0, ly: 0, seen: {}, seenAt: {}, ignore: {}, chaseT0: 0, cover: null, bank: null },
   };
+  t.mods = g.mods;
   if (t.bot) { t.bot.aggr = clamp(t.bot.skill.aggr + (g.rng() - 0.5) * 0.35, 0.15, 0.95); t.bot.slot = o.slot ?? ((g.rng() * 12) | 0); }
-  setScore(t, 0);
+  setScore(t, g.mods.startScore || 0);
   placeTank(g, t);
   g.tanks.push(t);
   return t;
@@ -273,10 +287,10 @@ function respawn(g, t) {
   t.alive = true; t.grace = 3; t.lifeKills = 0; t.born = g.time;
   t.fx = { spread: 0, shield: 0, ricochet: 0, speed: 0 }; t.shieldHp = 0;
   if (t.bot) {
-    if (g.mode === 'ffa') { const old = t.name; t.name = pickName(g) || old; t.chassis = CHASSIS_IDS[(g.rng() * 4) | 0]; setScore(t, Math.floor(g.rng() * g.rng() * 700)); }
+    if (g.mode === 'ffa') { const old = t.name; t.name = pickName(g) || old; t.chassis = CHASSIS_IDS[(g.rng() * 4) | 0]; setScore(t, (g.mods.startScore || 0) + Math.floor(g.rng() * g.rng() * 700)); }
     else setScore(t, Math.floor(t.score * 0.5));
     t.bot.mode = 'farm'; t.bot.target = t.bot.threat = null;
-  } else setScore(t, Math.floor(t.score * 0.5));
+  } else setScore(t, Math.max(g.mods.startScore || 0, Math.floor(t.score * 0.5)));
   placeTank(g, t);
   g.events.push({ type: 'spawn', t });
 }
@@ -340,7 +354,7 @@ function tryFire(g, t, st) {
   for (const s of shots) {
     const a = t.aim + s;
     const bx = t.x + ca * (t.r + 14) - sa * off, by = t.y + sa * (t.r + 14) + ca * off;
-    g.bullets.push({ x: bx, y: by, vx: Math.cos(a) * st.bs + t.vx * 0.3, vy: Math.sin(a) * st.bs + t.vy * 0.3, r: st.br, dmg: st.dmg * (s ? 0.7 : 1), owner: t, life: st.life, ric: t.fx.ricochet > 0, bounces: 0, bounced: false, chassis: t.chassis });
+    g.bullets.push({ x: bx, y: by, vx: Math.cos(a) * st.bs + t.vx * 0.3, vy: Math.sin(a) * st.bs + t.vy * 0.3, r: st.br, dmg: st.dmg * (s ? 0.7 : 1), owner: t, life: st.life, ric: hasRic(t), bounces: 0, bounced: false, chassis: t.chassis });
   }
   t.vx -= ca * st.recoil; t.vy -= sa * st.recoil; t.recoilT = 0.1; t.fireSlowT = 0.3;
   g.events.push({ type: 'fire', t });
@@ -456,11 +470,14 @@ function damageShape(g, s, dmg, src) {
     if (src && src.alive) addScore(g, src, S.score);
     g.events.push({ type: 'shape', s, src, x: s.x, y: s.y });
     g.shapes.splice(g.shapes.indexOf(s), 1);
-    if (s.kind === 'relic') g.relicT = 45; else spawnShape(g);
+    if (s.kind === 'relic') { if (g.mods.relics) setTimeoutRelic(g); else g.relicT = 45; } else spawnShape(g);
   }
 }
 
+function hasRic(t) { return t.fx.ricochet > 0 || !!(t.mods && t.mods.ric); }
+function setTimeoutRelic(g) { (g.relicQ = g.relicQ || []).push(15); }
 function stepShapes(g, dt) {
+  if (g.relicQ) for (let i = g.relicQ.length - 1; i >= 0; i--) { g.relicQ[i] -= dt; if (g.relicQ[i] <= 0) { g.relicQ.splice(i, 1); spawnShape(g, 'relic'); } }
   for (const s of g.shapes) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.rot += s.spin * dt; if (s.hitT > -10) s.hitT -= dt;
     if (s.x < s.r || s.x > g.W - s.r) { s.vx = -s.vx; s.x = clamp(s.x, s.r, g.W - s.r); }
@@ -489,9 +506,9 @@ function stepShapes(g, dt) {
 
 function stepPickups(g, dt) {
   g.pickupT -= dt;
-  const max = Math.round(g.W * g.H / 1100000);
+  const max = Math.round(g.W * g.H / 1100000 * (g.mods.pickupMul || 1));
   if (g.pickupT <= 0 && g.pickups.length < max) {
-    g.pickupT = 2.5 + g.rng() * 2.5;
+    g.pickupT = (2.5 + g.rng() * 2.5) / (g.mods.pickupMul || 1);
     let x, y, tries = 0;
     do { x = 150 + g.rng() * (g.W - 300); y = 150 + g.rng() * (g.H - 300); } while (inBlock(g, x, y, 40) && tries++ < 20);
     const kind = PICKUP_IDS[(g.rng() * PICKUP_IDS.length) | 0], bob = g.rng() * TAU;
@@ -512,7 +529,7 @@ function stepPickups(g, dt) {
 export function applyPickup(g, t, kind) {
   const st = tankStats(t);
   if (kind === 'repair') t.hp = st.maxHp;
-  else { t.fx[kind] = PICKUPS[kind].dur; if (kind === 'shield') t.shieldHp = st.maxHp * 0.8; }
+  else { t.fx[kind] = PICKUPS[kind].dur * (g.mods.durMul || 1); if (kind === 'shield') t.shieldHp = st.maxHp * 0.8; }
   g.events.push({ type: 'pickup', t, kind, x: t.x, y: t.y });
 }
 
@@ -651,7 +668,7 @@ function botThink(g, t, dt) {
     if (aimAt.vx != null) { const tt = d / st.bs * S.lead; px += (aimAt.vx - t.vx * 0.3) * tt; py += (aimAt.vy - t.vy * 0.3) * tt; }
     let want = Math.atan2(py - t.y, px - t.x) + B.aimErr;
     if (wantFire && !los(g, t.x, t.y, aimAt.x, aimAt.y)) {
-      if (B.bank != null && aimAt === B.target && (B.bank = bankAngle(g, t, aimAt, st)) != null) { want = B.bank + B.aimErr * 0.4; g.bankAims = (g.bankAims || 0) + 1; }
+      if (B.bank != null && aimAt === B.target && (g.time - (B.bankAt || 0) < 0.1 || ((B.bankAt = g.time), (B.bank = bankAngle(g, t, aimAt, st)) != null))) { want = B.bank + B.aimErr * 0.4; g.bankAims = (g.bankAims || 0) + 1; }
       else wantFire = false; // no shooting into walls
     }
     const diff = angDiff(t.aim, want), maxTurn = S.turn * dt;
@@ -675,7 +692,7 @@ function decide(g, t) {
     const dx = e.x - t.x, dy = e.y - t.y, d = Math.hypot(dx, dy);
     if (d > view) continue;
     if (los(g, t.x, t.y, e.x, e.y)) { B.seen[e.id] = g.time; B.seenAt[e.id] = { x: e.x, y: e.y }; }
-    else if (!(g.time - (B.seen[e.id] ?? -99) < 2.5) && !(t.fx.ricochet > 0 && d < 650)) continue; // remembers a tank that just ducked out of sight
+    else if (!(g.time - (B.seen[e.id] ?? -99) < 2.5) && !(hasRic(t) && d < 650)) continue; // remembers a tank that just ducked out of sight
     const eP = power(e), ratio = eP / (myP + 1);
     const ec = CHASSIS[e.chassis];
     const inTheirRange = d < ec.range * 1.15;
@@ -730,7 +747,7 @@ function decide(g, t) {
     }
     B.mode = 'fight'; B.target = target;
     B.cover = (S.lvl >= 1 && c.reload >= 0.6) ? coverFrom(g, t, target, 320) : null;
-    B.bank = t.fx.ricochet > 0 && !los(g, t.x, t.y, target.x, target.y) ? bankAngle(g, t, target, tankStats(t)) : null;
+    B.bank = hasRic(t) && !los(g, t.x, t.y, target.x, target.y) ? bankAngle(g, t, target, tankStats(t)) : null;
     return;
   }
   B.target = null;
