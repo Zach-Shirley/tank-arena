@@ -149,6 +149,7 @@ export function drawWorld(ctx, g, V, ui) {
     const f = Math.abs(z.ctrl) / 100; ctx.strokeStyle = z.ctrl >= 0 ? 'rgba(63,134,255,0.9)' : 'rgba(255,74,74,0.9)'; ctx.lineWidth = 10;
     ctx.beginPath(); ctx.arc(z.x, z.y, z.r + 12, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
     ctx.fillStyle = `rgba(${col},0.75)`; ctx.font = 'bold 64px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('ABC'[z.id], z.x, z.y);
+    if (z.contested) { ctx.font = '800 22px system-ui,sans-serif'; ctx.fillStyle = 'rgba(255,224,102,0.95)'; ctx.fillText('CONTESTED', z.x, z.y - z.r - 34); }
   }
   // salvage
   for (const s of g.salvage) if (vis(s.x, s.y, s.r)) {

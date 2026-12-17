@@ -188,7 +188,7 @@ function startGame(daily = false, twistOverride = null) {
   state = 'play'; show(null); $('hudBtns').classList.remove('hidden');
   const help = ui.touchMode ? 'Left thumb drives · right thumb aims and fires' : 'WASD drive · mouse aims · click or hold to fire · E auto-fire';
   if (daily) banner('★ ' + TWISTS[g.twist].name, TWISTS[g.twist].desc, '#ffcf70', 4); else
-  if (g.mode !== 'ffa') banner(MODES[g.mode].name + (g.map === 'fortress' ? ' · Fortress' : '') + ' · You are Blue', g.mode === 'zones' ? 'Stand inside the three circles to capture them. Zones you hold score for Blue.' : `First team to ${g.target} kills wins. Stick with your blue teammates.`, '#7fb0ff', 5); else
+  if (g.mode !== 'ffa') banner(MODES[g.mode].name + (g.map === 'fortress' ? ' · Fortress' : '') + ' · You are Blue', g.mode === 'zones' ? 'Stand inside the three circles to capture them. Zones you hold score for Blue.' + (g.contest ? ' A zone with enemies inside stops scoring.' : '') : `First team to ${g.target} kills wins. Stick with your blue teammates.`, '#7fb0ff', 5); else
   banner(MODES[g.mode].name + (g.map === 'fortress' ? ' · Fortress' : ''), save.seenHelp ? 'Shoot crates and gems to grow your hull' : help, '#ff8a6f', save.seenHelp ? 2.5 : 6);
   if (!save.seenHelp) { save.seenHelp = true; writeSave(save); setTimeout(() => { if (state === 'play') banner('Grow by score', 'Heavier hulls come automatically. Firing slows you a little, so stop shooting to escape.', '#ffe066', 5); }, 6500); }
   ui.showStickHint = true;

@@ -99,7 +99,7 @@ export function createGame(opts = {}) {
     tanks: [], bullets: [], shapes: [], pickups: [], salvage: [], blocks: [], zones: [],
     events: [], over: false, result: null, player: null,
     teamScore: [0, 0], teamKills: [0, 0],
-    roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 15 + Math.round(D.bots * 0.6) : mode === 'zones' ? 300 : 0,
+    roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 15 + Math.round(D.bots * 0.6) : mode === 'zones' ? (diff === 'hard' ? 210 : 300) : 0, contest: mode === 'zones' && diff === 'hard',
     pickupT: 2, bountyId: null, bountyT: 0,
     grid: null, botCount: opts.bots ?? D.bots, noPlayer: !!opts.noPlayer,
     twist: opts.twist || null, mods: opts.twist ? TWISTS[opts.twist] : NO_MODS,
@@ -624,7 +624,8 @@ function stepModes(g, dt) {
       if (z.owner !== prev && z.owner >= 0) {
         g.events.push({ type: 'capture', z, team: z.owner, inside: g.tanks.filter(t => t.alive && t.team === z.owner && (t.x - z.x) ** 2 + (t.y - z.y) ** 2 < z.r * z.r) });
       }
-      if (z.owner >= 0) {
+      z.contested = g.contest && z.owner >= 0 && (z.owner === 0 ? n1 : n0) > 0;
+      if (z.owner >= 0 && !z.contested) { // on Hard a held zone stops scoring while enemies are inside it
         g.teamScore[z.owner] += dt;
       }
     }
