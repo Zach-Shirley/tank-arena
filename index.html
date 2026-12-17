@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#100d12">
+<meta name="description" content="Tank Arena.io — a top-down tank shooter against 20-40 bots. Grow heavier by score, grab pickups, hold zones.">
+<title>Tank Arena.io</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hudBtns" class="hidden">
+  <button id="btnPause" class="hb" aria-label="Pause">❚❚</button>
+  <button id="btnMute" class="hb" aria-label="Mute">🔊</button>
+  <button id="btnAuto" class="hb small" aria-label="Auto-fire" title="Auto-fire (E)">AUTO</button>
+</div>
+
+<div id="menu" class="overlay">
+  <div class="panel menuPanel">
+    <h1>TANK ARENA<span>.io</span></h1>
+    <button id="btnPlay" class="play">PLAY</button>
+    <div class="row"><input id="name" maxlength="14" placeholder="Your callsign" autocomplete="off"></div>
+    <div class="label">Chassis</div>
+    <div id="chassis" class="chassis"></div>
+    <div class="label">Mode</div>
+    <div id="modes" class="seg"></div>
+    <div id="modeDesc" class="hint"></div>
+    <div class="label">Arena</div>
+    <div id="diffs" class="seg"></div>
+    <div class="row two">
+      <button id="btnGarage" class="ghost">🎨 Garage</button>
+      <button id="btnAch" class="ghost">🏆 Medals <span id="achCount"></span></button>
+    </div>
+    <div id="bestLine" class="hint"></div>
+    <div class="foot">WASD + mouse · twin-stick on touch · Esc pause · M mute</div>
+  </div>
+</div>
+
+<div id="garage" class="overlay hidden">
+  <div class="panel">
+    <h2>Garage</h2>
+    <canvas id="preview" width="220" height="150"></canvas>
+    <div id="paints" class="paints"></div>
+    <div id="paintInfo" class="hint"></div>
+    <button class="ghost back">Back</button>
+  </div>
+</div>
+
+<div id="ach" class="overlay hidden">
+  <div class="panel">
+    <h2>Medals</h2>
+    <div id="achList" class="achList"></div>
+    <div id="statsLine" class="hint"></div>
+    <button class="ghost back">Back</button>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="panel small">
+    <h2>Paused</h2>
+    <button id="btnResume" class="play">Resume</button>
+    <button id="btnRestart" class="ghost">Restart</button>
+    <button id="btnQuit" class="ghost">Main menu</button>
+  </div>
+</div>
+
+<div id="end" class="overlay hidden">
+  <div class="panel small">
+    <h2 id="endTitle">Destroyed</h2>
+    <div id="endSub" class="hint"></div>
+    <div id="endStats" class="stats"></div>
+    <button id="btnAgain" class="play">Play again</button>
+    <button id="btnEndMenu" class="ghost">Main menu</button>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

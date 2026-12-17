@@ -1,0 +1,414 @@
+import { createGame, step, CHASSIS, CHASSIS_IDS, MODES, DIFFS, TIER_NAMES, PICKUPS, tankStats, rankOf } from './sim.js';
+import { drawWorld, drawHud, drawTank, fmt, TEAM_COLORS } from './render.js';
+import { loadSave, writeSave, PAINTS, ACHIEVEMENTS, paintById, paintUnlocked } from './meta.js';
+import { sfx, unlock, setMuted } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+const save = loadSave();
+setMuted(save.muted);
+
+let g = null;            // current game (or attract-mode demo)
+let state = 'menu';      // menu | play | pause | end
+const V = { w: 0, h: 0, dpr: 1, zoom: 1, camX: 0, camY: 0 };
+const ui = { time: 0, particles: [], floaters: [], feed: [], marks: [], sticks: [], banner: null, touchMode: !!(window.matchMedia && matchMedia('(pointer: coarse)').matches), showStickHint: true };
+const keys = new Set();
+const mouse = { x: 0, y: 0, down: false, seen: false };
+let autoFire = false;
+let roundStats = null;
+
+// ---------- layout ----------
+function resize() {
+  V.dpr = Math.min(window.devicePixelRatio || 1, 2);
+  V.w = window.innerWidth; V.h = window.innerHeight;
+  cv.width = Math.round(V.w * V.dpr); cv.height = Math.round(V.h * V.dpr);
+}
+window.addEventListener('resize', resize); resize();
+
+function targetZoom() {
+  const p = g && g.player;
+  const tier = p ? p.tier : 1;
+  const lancer = p && p.chassis === 'lancer' ? 1.12 : 1;
+  const m = Math.min(V.w, V.h);
+  const base = m < 600 ? m / ((690 + tier * 55) * lancer) : Math.sqrt(V.w * V.h) / ((1000 + tier * 85) * lancer);
+  return Math.max(0.32, Math.min(1.2, base));
+}
+
+// ---------- menu ----------
+function buildMenu() {
+  $('name').value = save.name || '';
+  const ch = $('chassis'); ch.innerHTML = '';
+  const maxS = 275, maxH = 190, maxD = 31 / 0.68, maxR = 640;
+  for (const id of CHASSIS_IDS) {
+    const c = CHASSIS[id];
+    const el = document.createElement('button'); el.className = 'ch' + (save.chassis === id ? ' on' : ''); el.dataset.id = id;
+    const pc = document.createElement('canvas'); pc.width = 128; pc.height = 96; el.appendChild(pc);
+    el.appendChild(document.createTextNode(c.name));
+    const bars = document.createElement('div'); bars.className = 'bars';
+    for (const v of [c.speed / maxS, c.hp / maxH, (c.dmg / c.reload) / maxD, c.range / maxR]) { const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = `<i style="width:${Math.round(Math.min(1, v) * 100)}%"></i>`; bars.appendChild(b); }
+    el.appendChild(bars);
+    el.title = `${c.desc}\nBars: speed, armour, firepower, range`;
+    el.onclick = () => { save.chassis = id; writeSave(save); sfx.click(); buildMenu(); };
+    ch.appendChild(el);
+    previewTank(pc, id, save.paint, 0);
+  }
+  const m = $('modes'); m.innerHTML = '';
+  for (const [id, M] of Object.entries(MODES)) {
+    const b = document.createElement('button'); b.className = save.mode === id ? 'on' : ''; b.textContent = M.name;
+    b.onclick = () => { save.mode = id; writeSave(save); sfx.click(); buildMenu(); }; m.appendChild(b);
+  }
+  $('modeDesc').textContent = MODES[save.mode].desc + ' ' + CHASSIS[save.chassis].desc;
+  const d = $('diffs'); d.innerHTML = '';
+  for (const [id, D] of Object.entries(DIFFS)) {
+    const b = document.createElement('button'); b.className = save.diff === id ? 'on' : '';
+    b.innerHTML = `${D.name}<small>${D.bots} bots</small>`;
+    b.onclick = () => { save.diff = id; writeSave(save); sfx.click(); buildMenu(); }; d.appendChild(b);
+  }
+  const got = ACHIEVEMENTS.filter(a => save.ach[a.id]).length;
+  $('achCount').textContent = `${got}/${ACHIEVEMENTS.length}`;
+  const best = save.best[save.mode + ':' + save.diff];
+  $('bestLine').textContent = best ? `Best here: ${fmt(best)}` + (save.mode !== 'ffa' && save.best['wins:' + save.mode] ? ` · ${save.best['wins:' + save.mode]} wins` : '') : '';
+}
+
+function previewTank(pc, chassis, paint, tier, team) {
+  const c2 = pc.getContext('2d'); c2.clearRect(0, 0, pc.width, pc.height);
+  const fake = { mode: team != null ? 'teams' : 'ffa' };
+  const t = { x: pc.width * 0.42, y: pc.height / 2, r: Math.min(pc.width, pc.height) * 0.26, chassis, tier, hull: 0, aim: -0.35, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0 }, vx: 0, vy: 0, isPlayer: true, paint, team: team ?? null, grace: 0, recoilT: 0, barrel: 0, odo: 0 };
+  drawTank(c2, fake, t, 0, { preview: true });
+}
+
+function buildGarage() {
+  const box = $('paints'); box.innerHTML = '';
+  for (const p of PAINTS) {
+    const el = document.createElement('button'); const un = paintUnlocked(save, p);
+    el.className = 'paint' + (save.paint === p.id ? ' on' : '') + (un ? '' : ' lock');
+    el.style.background = `linear-gradient(135deg, ${p.body} 55%, ${p.dark})`;
+    el.title = p.name;
+    el.onclick = () => {
+      const a = ACHIEVEMENTS.find(x => x.id === p.ach);
+      if (!un) { $('paintInfo').textContent = `${p.name}: locked. Earn the medal "${a.name}" — ${a.desc}`; sfx.click(); return; }
+      save.paint = p.id; writeSave(save); sfx.click(); buildGarage();
+    };
+    box.appendChild(el);
+  }
+  const cur = paintById(save.paint);
+  $('paintInfo').textContent = `${cur.name} paint. ${PAINTS.filter(p => paintUnlocked(save, p)).length}/${PAINTS.length} unlocked. Medals unlock paints.`;
+  previewTank($('preview'), save.chassis, save.paint, 3);
+}
+
+function buildAch() {
+  const box = $('achList'); box.innerHTML = '';
+  for (const a of ACHIEVEMENTS) {
+    const p = PAINTS.find(x => x.ach === a.id); const got = !!save.ach[a.id];
+    const el = document.createElement('div'); el.className = 'a ' + (got ? 'got' : 'no');
+    el.innerHTML = `<div class="sw" style="background:${got ? `linear-gradient(135deg,${p.body} 55%,${p.dark})` : '#2a2025'}"></div><div><b>${got ? '🏅 ' : ''}${a.name}</b><span>${a.desc} Unlocks ${p.name} paint.</span></div>`;
+    box.appendChild(el);
+  }
+  const s = save.stats;
+  $('statsLine').textContent = `Games ${s.games} · Kills ${s.kills} · Best hull ${TIER_NAMES[s.bestTier]} · Pickups ${s.pickups} · Time played ${Math.round(s.playSecs / 60)} min`;
+}
+
+function show(id) { for (const o of ['menu', 'garage', 'ach', 'pause', 'end']) $(o).classList.toggle('hidden', o !== id); }
+
+$('btnPlay').onclick = () => { unlock(); startGame(); };
+$('name').addEventListener('input', () => { save.name = $('name').value.trim().slice(0, 14); writeSave(save); });
+$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { unlock(); startGame(); } e.stopPropagation(); });
+$('btnGarage').onclick = () => { unlock(); sfx.click(); buildGarage(); show('garage'); };
+$('btnAch').onclick = () => { unlock(); sfx.click(); buildAch(); show('ach'); };
+for (const b of document.querySelectorAll('.back')) b.onclick = () => { sfx.click(); buildMenu(); show('menu'); };
+$('btnResume').onclick = () => resume();
+$('btnRestart').onclick = () => startGame();
+$('btnQuit').onclick = () => toMenu();
+$('btnAgain').onclick = () => startGame();
+$('btnEndMenu').onclick = () => toMenu();
+$('btnPause').onclick = () => { if (state === 'play') pause(); else if (state === 'pause') resume(); };
+$('btnMute').onclick = () => toggleMute();
+$('btnAuto').onclick = () => { autoFire = !autoFire; $('btnAuto').classList.toggle('on', autoFire); };
+function toggleMute() { save.muted = !save.muted; setMuted(save.muted); writeSave(save); $('btnMute').textContent = save.muted ? '🔇' : '🔊'; }
+$('btnMute').textContent = save.muted ? '🔇' : '🔊';
+
+// ---------- game flow ----------
+function startDemo() {
+  g = createGame({ mode: 'ffa', diff: 'easy', noPlayer: true, bots: 14 });
+  V.camX = g.W / 2; V.camY = g.H / 2; V.zoom = 0.6;
+}
+
+function startGame() {
+  sfx.click();
+  const name = (save.name || '').trim() || 'You';
+  g = createGame({ mode: save.mode, diff: save.diff, chassis: save.chassis, name, paint: save.paint });
+  ui.particles.length = 0; ui.floaters.length = 0; ui.feed.length = 0; ui.marks.length = 0; ui.banner = null;
+  V.camX = g.player.x; V.camY = g.player.y; V.zoom = targetZoom();
+  roundStats = { kills: 0, start: 0, topRank: 99, salvage: 0, shapes: 0, pickups: 0, bestScore: 0, killedBy: null, captures: 0, lifeStart: 0 };
+  save.stats.games++; writeSave(save);
+  state = 'play'; show(null); $('hudBtns').classList.remove('hidden');
+  const help = ui.touchMode ? 'Left thumb drives · right thumb aims and fires' : 'WASD drive · mouse aims · click or hold to fire · E auto-fire';
+  banner(MODES[g.mode].name, save.seenHelp ? 'Shoot crates and gems to grow your hull' : help, '#ff8a6f', save.seenHelp ? 2.5 : 6);
+  if (!save.seenHelp) { save.seenHelp = true; writeSave(save); setTimeout(() => { if (state === 'play') banner('Grow by score', 'Heavier hulls come automatically. Grab glowing pickups.', '#ffe066', 4); }, 6500); }
+  ui.showStickHint = true;
+}
+
+function pause() { if (state !== 'play') return; state = 'pause'; show('pause'); }
+function resume() { if (state !== 'pause') return; state = 'play'; show(null); last = performance.now(); }
+function toMenu() { state = 'menu'; $('hudBtns').classList.add('hidden'); buildMenu(); show('menu'); startDemo(); }
+
+function endGame() {
+  state = 'end';
+  const p = g.player;
+  const key = g.mode + ':' + g.diff;
+  const score = g.mode === 'ffa' ? roundStats.bestScore : p.bestScore;
+  const isBest = score > (save.best[key] || 0);
+  if (isBest) save.best[key] = Math.floor(score);
+  let title, sub;
+  if (g.mode === 'ffa') {
+    title = 'Destroyed';
+    sub = roundStats.killedBy ? `by ${roundStats.killedBy}` : 'Your tank was destroyed';
+  } else {
+    const r = g.result, my = p.team;
+    title = r.winner === -1 ? 'Draw' : r.winner === my ? 'Victory!' : 'Defeat';
+    sub = `${TEAM_COLORS[0].name} ${r.score[0]} – ${r.score[1]} ${TEAM_COLORS[1].name}`;
+    if (r.winner === my) { save.best['wins:' + g.mode] = (save.best['wins:' + g.mode] || 0) + 1; unlockAch('teamPlayer'); }
+  }
+  writeSave(save);
+  $('endTitle').textContent = title; $('endSub').textContent = sub + (isBest && score > 0 ? ' · New best!' : '');
+  const secs = Math.round(g.time - (g.mode === 'ffa' ? roundStats.lifeStart : 0));
+  const cells = [[fmt(Math.floor(score)), 'Best score'], [p.kills, 'Tanks destroyed'], [g.mode === 'ffa' ? '#' + roundStats.topRank : roundStats.captures, g.mode === 'ffa' ? 'Top rank' : 'Zones helped'], [`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, 'Time'], [TIER_NAMES[roundStats.maxTier || 0], 'Heaviest hull'], [fmt(save.best[key] || 0), 'Best here']];
+  $('endStats').innerHTML = cells.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
+  setTimeout(() => { if (state === 'end') show('end'); }, g.mode === 'ffa' ? 1100 : 600);
+}
+
+// ---------- achievements ----------
+function unlockAch(id) {
+  if (save.ach[id]) return;
+  save.ach[id] = Date.now(); writeSave(save);
+  const a = ACHIEVEMENTS.find(x => x.id === id), p = PAINTS.find(x => x.ach === id);
+  sfx.achieve();
+  const el = document.createElement('div'); el.className = 'toast'; el.innerHTML = `🏅 ${a.name}<small>Unlocked ${p.name} paint in the Garage</small>`;
+  $('toasts').appendChild(el); setTimeout(() => el.remove(), 4200);
+}
+
+function checkLiveAch() {
+  const p = g.player; if (!p || !p.alive) return;
+  if (p.score >= 1000) unlockAch('scrapper');
+  if (p.tier >= 3) unlockAch('heavy');
+  if (p.tier >= 5) unlockAch('juggernaut');
+  if (p.lifeKills >= 5) unlockAch('rampage');
+  const rank = rankOf(g, p);
+  if (g.mode === 'ffa') {
+    if (rank < roundStats.topRank) roundStats.topRank = rank;
+    if (rank === 1 && p.score > 0) unlockAch('topGun');
+    if (rank <= 3 && g.diff === 'hard' && p.score > 0) unlockAch('hardTop3');
+    if (g.time - p.born >= 300) unlockAch('survivor');
+  }
+  if (p.tier > save.stats.bestTier) { save.stats.bestTier = p.tier; }
+  if (p.tier > (roundStats.maxTier || 0)) roundStats.maxTier = p.tier;
+  if (p.score > roundStats.bestScore) roundStats.bestScore = p.score;
+}
+
+// ---------- events → juice ----------
+function near(x, y, pad = 200) { return x > V.camX - V.w / 2 / V.zoom - pad && x < V.camX + V.w / 2 / V.zoom + pad && y > V.camY - V.h / 2 / V.zoom - pad && y < V.camY + V.h / 2 / V.zoom + pad; }
+function vol(x, y) { const d = Math.hypot(x - V.camX, y - V.camY); return Math.max(0, 1 - d / 1400); }
+function burst(x, y, n, c, sp = 200, s = 4, life = 0.5) { for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, v = sp * (0.3 + Math.random()); ui.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: life * (0.6 + Math.random() * 0.6), max: life, c, s: s * (0.5 + Math.random()) }); } }
+function floater(x, y, text, c = '#ffe066', size = 16) { ui.floaters.push({ x, y, text, c, size, life: 1.1 }); }
+function feed(text, me) { ui.feed.push({ text, me, life: 6 }); if (ui.feed.length > 8) ui.feed.shift(); }
+function banner(text, sub, c, life = 2.5) { ui.banner = { text, sub, c, life }; }
+
+function handleEvents() {
+  const p = g.player;
+  for (const e of g.events) {
+    switch (e.type) {
+      case 'fire': {
+        const t = e.t; if (!near(t.x, t.y)) break;
+        const c = Math.cos(t.aim), s = Math.sin(t.aim);
+        burst(t.x + c * t.r * 1.6, t.y + s * t.r * 1.6, 3, '#ffcf70', 120, 3, 0.15);
+        if (state === 'play') sfx.fire(t.chassis, t === p ? 1 : vol(t.x, t.y) * 0.5);
+        break;
+      }
+      case 'hit':
+        if (near(e.x, e.y)) burst(e.x, e.y, 5, '#ffd0a0', 160, 3, 0.25);
+        if (state === 'play') { if (e.t === p) { sfx.hurt(); ui.shake = Math.min(12, (ui.shake || 0) + e.dmg * 0.25); } else if (e.src === p) sfx.hit(); }
+        break;
+      case 'shieldHit':
+        if (e.t === p) { save.stats.shield += e.amount; if (save.stats.shield >= 500) unlockAch('untouchable'); if (state === 'play') sfx.shield(); }
+        break;
+      case 'spark': if (near(e.x, e.y)) burst(e.x, e.y, 3, '#bbb', 90, 2, 0.2); break;
+      case 'ricochet': if (near(e.x, e.y)) { burst(e.x, e.y, 4, '#c38bff', 120, 2.5, 0.25); if (state === 'play') sfx.ricochet(); } break;
+      case 'shape':
+        if (near(e.x, e.y)) burst(e.x, e.y, e.s.kind === 'relic' ? 40 : 8, { crate: '#a0743f', gem: '#42d6c8', core: '#ff7a3d', relic: '#f2c14e' }[e.s.kind], 150, 4, 0.5);
+        if (e.src === p) { floater(e.x, e.y - 10, '+' + { crate: 10, gem: 25, core: 130, relic: 800 }[e.s.kind]); if (state === 'play') sfx.shape(); roundStats.shapes++; if (e.s.kind === 'relic') { unlockAch('relic'); banner('Relic broken!', '+800', '#f2c14e'); } }
+        else if (e.s.kind === 'relic' && e.src) feed(`${e.src.name} broke the relic`);
+        break;
+      case 'kill': {
+        const t = e.t, k = e.killer;
+        if (near(e.x, e.y)) { burst(e.x, e.y, 30, '#ff7a3d', 300, 6, 0.7); burst(e.x, e.y, 16, '#444', 180, 9, 1.0); ui.particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.35, max: 0.35, c: 'rgba(255,220,150,0.6)', s: t.r, grow: true }); if (state === 'play') sfx.boom(vol(e.x, e.y)); }
+        const me = t === p || k === p;
+        feed(`${k ? k.name : '?'} ✕ ${t.name}${e.bounty ? ' 👑' : ''}`, me);
+        if (k === p) {
+          roundStats.kills++; save.stats.kills++;
+          floater(e.x, e.y - 20, `+${e.reward}`, '#ff9f5a', 22);
+          unlockAch('firstBlood');
+          if (e.ric) unlockAch('ricochet');
+          if (e.bounty) { unlockAch('bountyHunter'); banner('Bounty claimed!', `+${e.reward}`, '#ffd34d'); }
+          save.stats.chassisKills[p.chassis] = 1;
+          if (CHASSIS_IDS.every(c => save.stats.chassisKills[c])) unlockAch('versatile');
+          if (save.stats.kills >= 100) unlockAch('veteran');
+          if (p.lifeKills >= 2) banner(['', '', 'Double kill', 'Triple kill', 'Quad kill', 'Rampage!'][Math.min(5, p.lifeKills)] || 'Unstoppable!', null, '#ff7a3d', 1.6);
+          writeSave(save);
+        }
+        if (t === p) {
+          save.stats.deaths++; roundStats.killedBy = k ? `${k.name} (${TIER_NAMES[k.tier]} ${CHASSIS[k.chassis].name})` : null;
+          ui.shake = 18; writeSave(save);
+          if (g.mode === 'ffa') { checkLiveAch(); endGame(); }
+          else banner('Destroyed', k ? `by ${k.name}` : '', '#ff5d5d', 2);
+        }
+        break;
+      }
+      case 'tierUp':
+        if (e.t === p) { banner(`${TIER_NAMES[e.tier]} hull!`, 'More armour and firepower' + (e.tier === 3 ? ' · twin cannons' : ''), '#ffe066', 2.5); if (state === 'play') sfx.tierUp(); burst(p.x, p.y, 30, '#ffe066', 250, 4, 0.7); }
+        break;
+      case 'pickup':
+        if (e.t === p) { banner(PICKUPS[e.kind].name, e.kind === 'repair' ? 'Armour restored' : `${PICKUPS[e.kind].dur} seconds`, PICKUPS[e.kind].color, 1.6); if (state === 'play') sfx.pickup(); save.stats.pickups++; if (save.stats.pickups >= 25) unlockAch('collector'); }
+        if (near(e.x, e.y)) burst(e.x, e.y, 12, PICKUPS[e.kind].color, 160, 3, 0.4);
+        break;
+      case 'salvage':
+        if (e.t === p) { save.stats.salvage += e.v; if (save.stats.salvage >= 3000) unlockAch('salvager'); floater(e.x, e.y, '+' + e.v, '#ffd34d', 14); if (state === 'play') sfx.coin(); }
+        break;
+      case 'bounty':
+        if (state === 'play') feed(e.t === p ? 'You have a bounty on your head! 👑' : `👑 Bounty on ${e.t.name}`, e.t === p);
+        break;
+      case 'capture':
+        feed(`${TEAM_COLORS[e.team].name} captured zone ${'ABC'[e.z.id]}`, p && e.team === p.team);
+        if (p && e.inside.includes(p)) { roundStats.captures++; save.stats.zones++; if (save.stats.zones >= 10) unlockAch('zoneCaptain'); writeSave(save); }
+        if (state === 'play') sfx.capture();
+        break;
+      case 'spawn':
+        if (e.t === p) { roundStats.lifeStart = g.time; }
+        break;
+      case 'roundOver':
+        if (state === 'play') endGame();
+        break;
+    }
+  }
+  g.events.length = 0;
+}
+
+// ---------- input ----------
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'escape' || k === 'p') { if (state === 'play') pause(); else if (state === 'pause') resume(); return; }
+  if (k === 'm') { toggleMute(); return; }
+  if (k === 'e' && state === 'play') { autoFire = !autoFire; $('btnAuto').classList.toggle('on', autoFire); return; }
+  if (k === 'enter' && state === 'end') { startGame(); return; }
+  if (k === ' ' && state === 'play') e.preventDefault();
+  keys.add(k);
+});
+window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => { keys.clear(); mouse.down = false; if (state === 'play') pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pause(); });
+cv.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.seen = true; });
+cv.addEventListener('mousedown', (e) => { unlock(); mouse.down = true; mouse.x = e.clientX; mouse.y = e.clientY; });
+window.addEventListener('mouseup', () => { mouse.down = false; });
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function stickFor(id) { return ui.sticks.find(s => s.id === id); }
+cv.addEventListener('touchstart', (e) => {
+  e.preventDefault(); unlock(); ui.touchMode = true;
+  for (const t of e.changedTouches) {
+    const kind = t.clientX < V.w / 2 ? 'move' : 'aim';
+    if (ui.sticks.some(s => s.active && s.kind === kind)) continue;
+    let s = ui.sticks.find(s => s.kind === kind); if (!s) { s = { kind }; ui.sticks.push(s); }
+    Object.assign(s, { id: t.identifier, active: true, ox: t.clientX, oy: t.clientY, dx: 0, dy: 0, t0: performance.now() });
+    ui.showStickHint = false;
+  }
+}, { passive: false });
+cv.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    const s = stickFor(t.identifier); if (!s || !s.active) continue;
+    let dx = (t.clientX - s.ox) / 56, dy = (t.clientY - s.oy) / 56; const m = Math.hypot(dx, dy);
+    if (m > 1) { // drag the stick origin so it follows the thumb
+      s.ox += (dx / m) * (m - 1) * 56; s.oy += (dy / m) * (m - 1) * 56; dx /= m; dy /= m;
+    }
+    s.dx = dx; s.dy = dy;
+  }
+}, { passive: false });
+const endTouch = (e) => {
+  for (const t of e.changedTouches) {
+    const s = stickFor(t.identifier); if (!s) continue;
+    // quick tap on the aim side fires one shot toward the tap direction (last aim)
+    if (s.kind === 'aim' && performance.now() - s.t0 < 180 && g && g.player) s.tapFire = 0.12;
+    s.active = false; s.id = null;
+  }
+};
+cv.addEventListener('touchend', endTouch); cv.addEventListener('touchcancel', endTouch);
+
+function playerInput() {
+  const p = g.player; if (!p) return null;
+  let mx = 0, my = 0, aim = null, fire = false;
+  if (keys.has('w') || keys.has('arrowup')) my -= 1; if (keys.has('s') || keys.has('arrowdown')) my += 1;
+  if (keys.has('a') || keys.has('arrowleft')) mx -= 1; if (keys.has('d') || keys.has('arrowright')) mx += 1;
+  if (mouse.seen && !ui.touchMode) {
+    const sx = (p.x - V.camX) * V.zoom + V.w / 2, sy = (p.y - V.camY) * V.zoom + V.h / 2;
+    aim = Math.atan2(mouse.y - sy, mouse.x - sx);
+  }
+  fire = mouse.down || keys.has(' ') || autoFire;
+  const mv = ui.sticks.find(s => s.kind === 'move' && s.active);
+  if (mv) { mx = mv.dx; my = mv.dy; }
+  const am = ui.sticks.find(s => s.kind === 'aim');
+  if (am && am.active) { const m = Math.hypot(am.dx, am.dy); if (m > 0.2) { aim = Math.atan2(am.dy, am.dx); fire = true; } }
+  if (am && am.tapFire > 0) { am.tapFire -= 1 / 60; fire = true; }
+  if (ui.touchMode && autoFire) fire = true;
+  return { mx, my, aim, fire };
+}
+
+// ---------- loop ----------
+let last = performance.now(), acc = 0, markT = 0, playSecT = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.1, (now - last) / 1000); last = now;
+  ui.time += dt;
+  if (state === 'play' || state === 'menu' || state === 'end') {
+    acc += dt;
+    const fixed = 1 / 60; let n = 0;
+    while (acc >= fixed && n < 4) {
+      const inp = state === 'play' ? playerInput() : null;
+      step(g, fixed, inp); handleEvents(); acc -= fixed; n++;
+      if (state === 'play') checkLiveAch();
+    }
+    if (n === 4) acc = 0;
+    // tread marks
+    markT -= dt;
+    if (markT <= 0) { markT = 0.09; for (const t of g.tanks) if (t.alive && Math.hypot(t.vx, t.vy) > 60 && near(t.x, t.y, 0)) ui.marks.push({ x: t.x, y: t.y, a: t.hull, w: t.r * 0.85, life: 6 }); if (ui.marks.length > 500) ui.marks.splice(0, ui.marks.length - 500); }
+    if (state === 'play') { playSecT += dt; if (playSecT > 5) { save.stats.playSecs += playSecT; playSecT = 0; writeSave(save); } }
+  }
+  // fx update
+  for (const p of ui.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - dt * 3; p.vy *= 1 - dt * 3; p.life -= dt; }
+  ui.particles = ui.particles.filter(p => p.life > 0); if (ui.particles.length > 900) ui.particles.splice(0, ui.particles.length - 900);
+  for (const f of ui.floaters) { f.y -= 40 * dt; f.life -= dt; } ui.floaters = ui.floaters.filter(f => f.life > 0);
+  for (const f of ui.feed) f.life -= dt; ui.feed = ui.feed.filter(f => f.life > 0);
+  for (const m of ui.marks) m.life -= dt; ui.marks = ui.marks.filter(m => m.life > 0);
+  if (ui.banner) ui.banner.life -= dt;
+  // camera
+  const p = g.player;
+  if (p && (p.alive || g.mode === 'ffa')) { const k = 1 - Math.exp(-dt * 8); V.camX += (p.x - V.camX) * k; V.camY += (p.y - V.camY) * k; }
+  else if (!p) { // attract mode: drift after the leader
+    const lead = g.tanks.filter(t => t.alive).sort((a, b) => b.score - a.score)[0];
+    if (lead) { const k = 1 - Math.exp(-dt * 1.2); V.camX += (lead.x - V.camX) * k; V.camY += (lead.y - V.camY) * k; }
+  }
+  const tz = p ? targetZoom() : Math.max(0.35, Math.sqrt(V.w * V.h) / 1500);
+  V.zoom += (tz - V.zoom) * (1 - Math.exp(-dt * 2));
+  // draw
+  ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+  let sx = 0, sy = 0; if (ui.shake > 0) { sx = (Math.random() - 0.5) * ui.shake; sy = (Math.random() - 0.5) * ui.shake; ui.shake = Math.max(0, ui.shake - dt * 40); }
+  ctx.save(); ctx.translate(sx, sy);
+  drawWorld(ctx, g, V, ui);
+  ctx.restore();
+  if (state !== 'menu') drawHud(ctx, g, V, ui);
+}
+
+// ---------- boot ----------
+buildMenu(); show('menu'); startDemo();
+requestAnimationFrame(frame);
+
+// test hook
+window.__tank = { get g() { return g; }, get state() { return state; }, save, startGame, V, ui, unlockAch };

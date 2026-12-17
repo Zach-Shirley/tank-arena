@@ -1,0 +1,703 @@
+// Tank Arena.io — pure simulation (no DOM). Runs in browser and in node for balance sims.
+
+export const CHASSIS = {
+  scout:   { id: 'scout',   name: 'Scout',   desc: 'Fast and light. Rapid pellets.',       speed: 275, hp: 100, reload: 0.19, bs: 660,  dmg: 9.4, br: 6,  life: 0.9,  recoil: 6,  range: 360 },
+  striker: { id: 'striker', name: 'Striker', desc: 'Balanced cannon. Good at everything.',   speed: 228, hp: 115, reload: 0.36, bs: 690,  dmg: 14,  br: 8,  life: 1.05, recoil: 12, range: 420 },
+  bulwark: { id: 'bulwark', name: 'Bulwark', desc: 'Slow and tough. Heavy shells.',          speed: 188, hp: 190, reload: 0.68, bs: 540,  dmg: 31,  br: 11, life: 1.15, recoil: 26, range: 300 },
+  lancer:  { id: 'lancer',  name: 'Lancer',  desc: 'Rail cannon. Hits hard from far away.',  speed: 206, hp: 90,  reload: 1.0,  bs: 1050, dmg: 32,  br: 7,  life: 1.25, recoil: 34, range: 640 },
+};
+export const CHASSIS_IDS = Object.keys(CHASSIS);
+
+export const TIERS = [0, 500, 1500, 3500, 7500, 15000];
+export const TIER_NAMES = ['Light', 'Medium', 'Heavy', 'Assault', 'Siege', 'Titan'];
+export function tierFor(score) { let t = 0; for (let i = 0; i < TIERS.length; i++) if (score >= TIERS[i]) t = i; return t; }
+
+export const SHAPES = {
+  crate: { hp: 10,  score: 10,  r: 15, sides: 4, w: 60 },
+  gem:   { hp: 30,  score: 25,  r: 17, sides: 3, w: 28 },
+  core:  { hp: 130, score: 130, r: 27, sides: 6, w: 9 },
+  relic: { hp: 700, score: 800, r: 46, sides: 8, w: 0 },
+};
+
+export const PICKUPS = {
+  spread:   { name: 'Spread Shot', dur: 10, color: '#ffb347' },
+  shield:   { name: 'Shield',      dur: 9,  color: '#6fd3ff' },
+  ricochet: { name: 'Ricochet',    dur: 12, color: '#c38bff' },
+  speed:    { name: 'Overdrive',   dur: 9,  color: '#7dff8a' },
+  repair:   { name: 'Repair',      dur: 0,  color: '#ff6b6b' },
+};
+const PICKUP_IDS = Object.keys(PICKUPS);
+
+export const MODES = {
+  ffa:   { name: 'Free-for-all', desc: 'Every tank for itself. Last as long as you can.' },
+  teams: { name: 'Teams',        desc: 'Red vs Blue. First to the kill target wins.' },
+  zones: { name: 'Zones',        desc: 'Hold the three zones to score for your team.' },
+};
+export const DIFFS = {
+  easy:   { name: 'Easy',   bots: 20, mix: [0.65, 0.3, 0.05], size: 3400 },
+  normal: { name: 'Normal', bots: 30, mix: [0.3, 0.5, 0.2],   size: 3900 },
+  hard:   { name: 'Hard',   bots: 40, mix: [0.1, 0.4, 0.5],   size: 4300 },
+};
+// Bot skill tiers: reaction (s), aim error (rad), lead factor, dodge chance, aggression, flee threshold, turret turn rate
+export const SKILLS = [
+  { lvl: 0, react: 0.5,  aimErr: 0.2,  lead: 0.25, dodge: 0.15, aggr: 0.45, flee: 0.22, turn: 4.5,  label: 'rookie' },
+  { lvl: 1, react: 0.3,  aimErr: 0.09, lead: 0.7,  dodge: 0.5,  aggr: 0.62, flee: 0.32, turn: 7.5,  label: 'regular' },
+  { lvl: 2, react: 0.16, aimErr: 0.035, lead: 1.0, dodge: 0.85, aggr: 0.75, flee: 0.38, turn: 11,   label: 'ace' },
+];
+
+const BOT_NAMES = ['Ironclad', 'Rustbucket', 'Gearhead', 'Boomer', 'Treadmill', 'Sgt Pepper', 'Kettle', 'Mortar Mike', 'Dozer', 'Clank', 'Havoc', 'Bolt', 'Grizzly', 'Pistonhead', 'Rivet', 'Sparky', 'Big Bertha', 'Tin Can', 'Ox', 'Rook', 'Barrage', 'Nimbus', 'Crater', 'Viper', 'Mamba', 'Badger', 'Cobalt', 'Sledge', 'Ember', 'Quartz', 'Torque', 'Hammer', 'Sabre', 'Flint', 'Glacier', 'Brick', 'Pebble', 'Thunder', 'Diesel', 'Panzerfaust', 'Sootie', 'Wrench', 'Tumble', 'Cinder', 'Juno', 'Atlas', 'Moss', 'Echo', 'Fang', 'Nova'];
+
+export function rngFrom(seed) {
+  let a = seed >>> 0;
+  return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+const TAU = Math.PI * 2;
+function angDiff(a, b) { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; }
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+export function tankStats(t) {
+  const c = CHASSIS[t.chassis], tier = t.tier;
+  return {
+    speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1),
+    maxHp: c.hp * (1 + 0.24 * tier),
+    reload: c.reload * (tier >= 3 ? 0.8 : 1),
+    dmg: c.dmg * (1 + 0.1 * tier),
+    bs: c.bs, br: c.br * (1 + 0.08 * tier), life: c.life, recoil: c.recoil,
+    r: 24 + 3.6 * tier,
+  };
+}
+
+// ---------- world creation ----------
+export function createGame(opts = {}) {
+  const mode = opts.mode || 'ffa', diff = opts.diff || 'normal';
+  const D = DIFFS[diff];
+  const seed = opts.seed ?? ((Math.random() * 2 ** 31) | 0);
+  const rng = rngFrom(seed);
+  const W = D.size + (mode === 'ffa' ? 0 : 200), H = mode === 'ffa' ? D.size : Math.round(D.size * 0.8);
+  const g = {
+    mode, diff, seed, rng, W, H, time: 0, nextId: 1,
+    tanks: [], bullets: [], shapes: [], pickups: [], salvage: [], blocks: [], zones: [],
+    events: [], over: false, result: null, player: null,
+    teamScore: [0, 0], teamKills: [0, 0],
+    roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 40 + Math.round(D.bots * 0.6) : mode === 'zones' ? 300 : 0,
+    pickupT: 2, bountyId: null, bountyT: 0,
+    grid: null, botCount: opts.bots ?? D.bots, noPlayer: !!opts.noPlayer,
+  };
+  makeBlocks(g);
+  if (mode === 'zones') {
+    const cx = W / 2, cy = H / 2;
+    g.zones = [{ x: cx, y: cy * 0.45 }, { x: cx, y: cy }, { x: cx, y: cy * 1.55 }].map((z, i) => ({ ...z, r: 210, ctrl: 0, owner: -1, id: i }));
+  }
+  const nShapes = Math.round(W * H / 52000);
+  for (let i = 0; i < nShapes; i++) spawnShape(g);
+  if (diff !== 'easy' || mode === 'ffa') spawnShape(g, 'relic');
+  initGrid(g);
+  if (!g.noPlayer) {
+    const p = addTank(g, { name: opts.name || 'You', chassis: opts.chassis || 'striker', isPlayer: true, team: mode === 'ffa' ? null : 0, paint: opts.paint || 'sand', decal: opts.decal || null });
+    g.player = p;
+  }
+  const skillMix = D.mix;
+  const botTotal = g.botCount;
+  for (let i = 0; i < botTotal; i++) {
+    const r = rng(); const lvl = r < skillMix[0] ? 0 : r < skillMix[0] + skillMix[1] ? 1 : 2;
+    let team = null;
+    if (mode !== 'ffa') { const t0 = g.tanks.filter(t => t.team === 0).length, t1 = g.tanks.filter(t => t.team === 1).length; team = t0 <= t1 ? 0 : 1; }
+    const b = addTank(g, { name: pickName(g), chassis: CHASSIS_IDS[(rng() * 4) | 0], skill: lvl, team });
+    // Populate the board: bots start spread across tiers in FFA.
+    if (mode === 'ffa') { const s = Math.floor(Math.pow(rng(), 2.2) * 4200); setScore(b, s); }
+  }
+  return g;
+}
+
+function pickName(g) {
+  const used = new Set(g.tanks.map(t => t.name));
+  const free = BOT_NAMES.filter(n => !used.has(n));
+  return free.length ? free[(g.rng() * free.length) | 0] : 'Tank ' + g.nextId;
+}
+
+function makeBlocks(g) {
+  const { W, H, rng } = g;
+  const n = Math.round(W * H / 420000);
+  let tries = 0;
+  while (g.blocks.length < n && tries++ < 600) {
+    const horiz = rng() < 0.5;
+    const w = horiz ? 160 + rng() * 260 : 50 + rng() * 40, h = horiz ? 50 + rng() * 40 : 160 + rng() * 260;
+    const x = 150 + rng() * (W - 300 - w), y = 150 + rng() * (H - 300 - h);
+    const b = { x, y, w, h };
+    const pad = 130;
+    if (g.blocks.some(o => x < o.x + o.w + pad && x + w + pad > o.x && y < o.y + o.h + pad && y + h + pad > o.y)) continue;
+    if (g.mode === 'zones') {
+      const cx = W / 2, cy = H / 2, zs = [[cx, cy * 0.45], [cx, cy], [cx, cy * 1.55]];
+      if (zs.some(([zx, zy]) => circleRect(zx, zy, 260, b))) continue;
+    }
+    if (g.mode !== 'ffa' && (x < 420 || x + w > W - 420)) continue;
+    g.blocks.push(b);
+  }
+}
+
+function circleRect(cx, cy, r, b) {
+  const nx = clamp(cx, b.x, b.x + b.w), ny = clamp(cy, b.y, b.y + b.h);
+  return (cx - nx) ** 2 + (cy - ny) ** 2 < r * r;
+}
+function inBlock(g, x, y, r) { for (const b of g.blocks) if (circleRect(x, y, r, b)) return true; return false; }
+
+export function spawnShape(g, kind) {
+  const { rng, W, H } = g;
+  if (!kind) { let tot = 0; for (const k of ['crate', 'gem', 'core']) tot += SHAPES[k].w; let r = rng() * tot; kind = 'crate'; for (const k of ['crate', 'gem', 'core']) { r -= SHAPES[k].w; if (r <= 0) { kind = k; break; } } }
+  const S = SHAPES[kind];
+  let x, y, tries = 0;
+  do {
+    if (kind === 'core' && rng() < 0.6) { x = W / 2 + (rng() - 0.5) * W * 0.5; y = H / 2 + (rng() - 0.5) * H * 0.5; }
+    else if (kind === 'relic') { x = W / 2 + (rng() - 0.5) * 300; y = H / 2 + (rng() - 0.5) * 300; }
+    else { x = 60 + rng() * (W - 120); y = 60 + rng() * (H - 120); }
+  } while (inBlock(g, x, y, S.r + 10) && tries++ < 20);
+  const a = rng() * TAU, sp = 6 + rng() * 10;
+  const s = { id: g.nextId++, kind, x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, rot: rng() * TAU, spin: (rng() - 0.5) * 0.8, hp: S.hp, maxHp: S.hp, r: S.r, hitT: -10 };
+  g.shapes.push(s);
+  return s;
+}
+
+export function addTank(g, o) {
+  const t = {
+    id: g.nextId++, name: o.name, chassis: o.chassis, isPlayer: !!o.isPlayer, team: o.team ?? null,
+    paint: o.paint || null, decal: o.decal || null,
+    x: 0, y: 0, vx: 0, vy: 0, hull: 0, aim: 0, r: 24, hp: 1, score: 0, tier: 0,
+    reloadT: 0, barrel: 0, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0 }, shieldHp: 0,
+    kills: 0, lifeKills: 0, alive: true, respawnT: 0, grace: 2.5, lastHitT: 99, lastHitBy: null,
+    born: g.time, deaths: 0, recoilT: 0, bestScore: 0,
+    // bot
+    bot: o.isPlayer ? null : { skill: SKILLS[o.skill ?? 1], mode: 'farm', thinkT: 0, aimErr: 0, strafe: 1, strafeT: 0, dodgeT: 0, dodgeX: 0, dodgeY: 0, goal: null, target: null, threat: null, wanderX: 0, wanderY: 0, aggr: 0, stuckT: 0, lx: 0, ly: 0 },
+  };
+  if (t.bot) t.bot.aggr = clamp(t.bot.skill.aggr + (g.rng() - 0.5) * 0.35, 0.15, 0.95);
+  setScore(t, 0);
+  placeTank(g, t);
+  g.tanks.push(t);
+  return t;
+}
+
+function setScore(t, s) { t.score = s; t.tier = tierFor(s); const st = tankStats(t); t.r = st.r; t.hp = st.maxHp; }
+
+function placeTank(g, t) {
+  const { rng, W, H } = g;
+  let best = null, bestD = -1;
+  for (let i = 0; i < 14; i++) {
+    let x, y;
+    if (g.mode === 'ffa') { x = 120 + rng() * (W - 240); y = 120 + rng() * (H - 240); }
+    else { x = t.team === 0 ? 120 + rng() * 260 : W - 380 + rng() * 260; y = 200 + rng() * (H - 400); }
+    if (inBlock(g, x, y, t.r + 20)) continue;
+    let md = 1e9;
+    for (const o of g.tanks) if (o !== t && o.alive && (g.mode === 'ffa' || o.team !== t.team)) { const d = Math.hypot(o.x - x, o.y - y) - o.r * 8; if (d < md) md = d; }
+    if (md > bestD) { bestD = md; best = [x, y]; }
+  }
+  if (!best) best = [W / 2, 120];
+  t.x = best[0]; t.y = best[1]; t.vx = t.vy = 0;
+  t.hull = t.aim = g.mode === 'ffa' ? rng() * TAU : (t.team === 0 ? 0 : Math.PI);
+}
+
+// ---------- spatial grid ----------
+const CELL = 160;
+function initGrid(g) {
+  const cols = Math.ceil(g.W / CELL) + 1, rows = Math.ceil(g.H / CELL) + 1;
+  g.grid = { cols, rows, cells: Array.from({ length: cols * rows }, () => []) };
+}
+function rebuildGrid(g) {
+  const G = g.grid;
+  for (const c of G.cells) c.length = 0;
+  const put = (e) => {
+    const x0 = clamp(((e.x - e.r) / CELL) | 0, 0, G.cols - 1), x1 = clamp(((e.x + e.r) / CELL) | 0, 0, G.cols - 1);
+    const y0 = clamp(((e.y - e.r) / CELL) | 0, 0, G.rows - 1), y1 = clamp(((e.y + e.r) / CELL) | 0, 0, G.rows - 1);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) G.cells[y * G.cols + x].push(e);
+  };
+  for (const s of g.shapes) put(s);
+  for (const t of g.tanks) if (t.alive) put(t);
+}
+function cellAt(g, x, y) { const G = g.grid; const cx = clamp((x / CELL) | 0, 0, G.cols - 1), cy = clamp((y / CELL) | 0, 0, G.rows - 1); return G.cells[cy * G.cols + cx]; }
+
+// ---------- step ----------
+export function isEnemy(g, a, b) { return a !== b && (g.mode === 'ffa' ? true : a.team !== b.team); }
+
+export function step(g, dt, input) {
+  if (g.over) return;
+  g.time += dt;
+  rebuildGrid(g);
+  for (const t of g.tanks) {
+    if (!t.alive) {
+      t.respawnT -= dt;
+      if (t.respawnT <= 0 && (!t.isPlayer || g.mode !== 'ffa')) respawn(g, t);
+      continue;
+    }
+    if (t.isPlayer) controlPlayer(g, t, dt, input || {}); else botThink(g, t, dt);
+    tickTank(g, t, dt);
+  }
+  collideTanks(g);
+  stepBullets(g, dt);
+  stepShapes(g, dt);
+  stepPickups(g, dt);
+  stepSalvage(g, dt);
+  stepModes(g, dt);
+}
+
+function respawn(g, t) {
+  t.alive = true; t.grace = 2.5; t.lifeKills = 0; t.born = g.time;
+  t.fx = { spread: 0, shield: 0, ricochet: 0, speed: 0 }; t.shieldHp = 0;
+  if (t.bot) {
+    if (g.mode === 'ffa') { const old = t.name; t.name = pickName(g) || old; t.chassis = CHASSIS_IDS[(g.rng() * 4) | 0]; setScore(t, Math.floor(g.rng() * g.rng() * 700)); }
+    else setScore(t, Math.floor(t.score * 0.5));
+    t.bot.mode = 'farm'; t.bot.target = t.bot.threat = null;
+  } else setScore(t, Math.floor(t.score * 0.5));
+  placeTank(g, t);
+  g.events.push({ type: 'spawn', t });
+}
+
+function controlPlayer(g, t, dt, inp) {
+  const st = tankStats(t);
+  let mx = inp.mx || 0, my = inp.my || 0;
+  const m = Math.hypot(mx, my); if (m > 1) { mx /= m; my /= m; }
+  accel(t, mx * st.speed, my * st.speed, dt);
+  if (inp.aim != null) t.aim = inp.aim;
+  if (inp.fire) tryFire(g, t, st);
+}
+
+function accel(t, tvx, tvy, dt) {
+  const k = 1 - Math.exp(-dt * 9);
+  t.vx += (tvx - t.vx) * k; t.vy += (tvy - t.vy) * k;
+}
+
+function tickTank(g, t, dt) {
+  const st = tankStats(t);
+  t.reloadT -= dt; t.grace -= dt; t.lastHitT += dt; t.recoilT -= dt;
+  for (const k in t.fx) if (t.fx[k] > 0) { t.fx[k] -= dt; if (t.fx[k] <= 0) { t.fx[k] = 0; if (k === 'shield') t.shieldHp = 0; } }
+  t.x += t.vx * dt; t.y += t.vy * dt;
+  const sp = Math.hypot(t.vx, t.vy);
+  t.odo = (t.odo || 0) + sp * dt;
+  if (sp > 25) { const ta = Math.atan2(t.vy, t.vx); let d = angDiff(t.hull, ta); if (Math.abs(d) > Math.PI / 2) d = angDiff(t.hull, ta + Math.PI); t.hull += d * Math.min(1, dt * 8); }
+  // walls
+  t.x = clamp(t.x, t.r, g.W - t.r); t.y = clamp(t.y, t.r, g.H - t.r);
+  for (const b of g.blocks) pushOutRect(t, b);
+  // regen
+  if (t.lastHitT > 5 && t.hp < st.maxHp) t.hp = Math.min(st.maxHp, t.hp + st.maxHp * 0.045 * dt);
+  if (t.hp > st.maxHp) t.hp = st.maxHp;
+  t.r += (st.r - t.r) * Math.min(1, dt * 4);
+  if (t.score > t.bestScore) t.bestScore = t.score;
+}
+
+function pushOutRect(e, b) {
+  const nx = clamp(e.x, b.x, b.x + b.w), ny = clamp(e.y, b.y, b.y + b.h);
+  const dx = e.x - nx, dy = e.y - ny, d2 = dx * dx + dy * dy;
+  if (d2 >= e.r * e.r) return false;
+  if (d2 > 0.0001) {
+    const d = Math.sqrt(d2), push = e.r - d; e.x += dx / d * push; e.y += dy / d * push;
+    const vn = (e.vx * dx + e.vy * dy) / d; if (vn < 0) { e.vx -= vn * dx / d; e.vy -= vn * dy / d; }
+  } else {
+    // center inside rect: push out the nearest side
+    const l = e.x - b.x, r = b.x + b.w - e.x, u = e.y - b.y, dn = b.y + b.h - e.y, m = Math.min(l, r, u, dn);
+    if (m === l) e.x = b.x - e.r; else if (m === r) e.x = b.x + b.w + e.r; else if (m === u) e.y = b.y - e.r; else e.y = b.y + b.h + e.r;
+  }
+  return true;
+}
+
+function tryFire(g, t, st) {
+  if (t.reloadT > 0) return false;
+  t.reloadT = st.reload;
+  const shots = t.fx.spread > 0 ? [-0.24, 0, 0.24] : [0];
+  const twin = t.tier >= 3;
+  let off = 0;
+  if (twin) { t.barrel ^= 1; off = (t.barrel ? 1 : -1) * t.r * 0.32; }
+  const ca = Math.cos(t.aim), sa = Math.sin(t.aim);
+  for (const s of shots) {
+    const a = t.aim + s;
+    const bx = t.x + ca * (t.r + 14) - sa * off, by = t.y + sa * (t.r + 14) + ca * off;
+    g.bullets.push({ x: bx, y: by, vx: Math.cos(a) * st.bs + t.vx * 0.3, vy: Math.sin(a) * st.bs + t.vy * 0.3, r: st.br, dmg: st.dmg * (s ? 0.7 : 1), owner: t, life: st.life, ric: t.fx.ricochet > 0, bounces: 0, bounced: false, chassis: t.chassis });
+  }
+  t.vx -= ca * st.recoil; t.vy -= sa * st.recoil; t.recoilT = 0.1;
+  g.events.push({ type: 'fire', t });
+  return true;
+}
+
+function collideTanks(g) {
+  const T = g.tanks;
+  for (let i = 0; i < T.length; i++) {
+    const a = T[i]; if (!a.alive) continue;
+    for (let j = i + 1; j < T.length; j++) {
+      const b = T[j]; if (!b.alive) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, rr = a.r + b.r;
+      if (Math.abs(dx) > rr || Math.abs(dy) > rr) continue;
+      const d2 = dx * dx + dy * dy; if (d2 >= rr * rr || d2 < 0.01) continue;
+      const d = Math.sqrt(d2), ov = rr - d, ma = a.r * a.r, mb = b.r * b.r, tot = ma + mb;
+      const nx = dx / d, ny = dy / d;
+      a.x -= nx * ov * mb / tot; a.y -= ny * ov * mb / tot; b.x += nx * ov * ma / tot; b.y += ny * ov * ma / tot;
+    }
+  }
+}
+
+function stepBullets(g, dt) {
+  const out = [];
+  for (const b of g.bullets) {
+    b.life -= dt;
+    if (b.life <= 0) continue;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    let dead = false;
+    // world edges
+    if (b.x < 0 || b.x > g.W || b.y < 0 || b.y > g.H) {
+      if (b.ric && b.bounces < 3) { if (b.x < 0 || b.x > g.W) b.vx = -b.vx; else b.vy = -b.vy; b.x = clamp(b.x, 1, g.W - 1); b.y = clamp(b.y, 1, g.H - 1); b.bounces++; b.bounced = true; b.life += 0.25; g.events.push({ type: 'ricochet', x: b.x, y: b.y }); }
+      else dead = true;
+    }
+    if (!dead) for (const k of g.blocks) {
+      if (b.x > k.x - b.r && b.x < k.x + k.w + b.r && b.y > k.y - b.r && b.y < k.y + k.h + b.r) {
+        if (b.ric && b.bounces < 3) {
+          const px = b.x - b.vx * dt, py = b.y - b.vy * dt;
+          const wasX = px > k.x - b.r && px < k.x + k.w + b.r;
+          if (wasX) { b.vy = -b.vy; } else { b.vx = -b.vx; }
+          b.x = px; b.y = py; b.bounces++; b.bounced = true; b.life += 0.25;
+          g.events.push({ type: 'ricochet', x: b.x, y: b.y });
+        } else { dead = true; g.events.push({ type: 'spark', x: b.x, y: b.y }); }
+        break;
+      }
+    }
+    if (!dead) {
+      const cell = cellAt(g, b.x, b.y);
+      for (const e of cell) {
+        if (e === b.owner) continue;
+        const rr = e.r + b.r; const dx = e.x - b.x, dy = e.y - b.y;
+        if (dx * dx + dy * dy > rr * rr) continue;
+        if (e.kind) { damageShape(g, e, b.dmg, b.owner); dead = true; break; }
+        if (e.alive && isEnemy(g, b.owner, e)) { damageTank(g, e, b.dmg, b.owner, b); dead = true; break; }
+      }
+    }
+    if (!dead) out.push(b);
+  }
+  g.bullets = out;
+}
+
+export function damageTank(g, t, dmg, src, bullet) {
+  if (!t.alive || t.grace > 0) return;
+  if (t.fx.shield > 0 && t.shieldHp > 0) {
+    const ab = Math.min(t.shieldHp, dmg); t.shieldHp -= ab; dmg -= ab;
+    g.events.push({ type: 'shieldHit', t, amount: ab });
+    if (t.shieldHp <= 0) { t.fx.shield = 0; }
+    if (dmg <= 0) return;
+  }
+  t.hp -= dmg; t.lastHitT = 0; t.lastHitBy = src;
+  g.events.push({ type: 'hit', t, src, dmg, x: t.x, y: t.y });
+  if (t.hp <= 0) killTank(g, t, src, bullet);
+}
+
+function killTank(g, t, killer, bullet) {
+  t.alive = false; t.deaths++; t.respawnT = g.mode === 'ffa' ? 2 + g.rng() * 3 : 3;
+  const wasBounty = g.bountyId === t.id;
+  let reward = 0;
+  if (killer && killer.alive) {
+    reward = Math.round(100 + t.score * 0.25 + (wasBounty ? 400 + g.bountyT * 8 : 0));
+    killer.kills++; killer.lifeKills++;
+    addScore(g, killer, reward);
+    if (g.mode !== 'ffa') g.teamKills[killer.team]++;
+    if (g.mode === 'teams') g.teamScore[killer.team]++;
+  }
+  // salvage
+  const pool = t.score * 0.35;
+  if (pool >= 30) {
+    const n = clamp(Math.round(pool / 120), 2, 12);
+    for (let i = 0; i < n; i++) {
+      const a = g.rng() * TAU, sp = 60 + g.rng() * 160;
+      g.salvage.push({ x: t.x, y: t.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, v: Math.round(pool / n), life: 25, r: 7 + Math.min(8, pool / n / 40) });
+    }
+  }
+  if (wasBounty) { g.bountyId = null; g.bountyT = 0; }
+  g.events.push({ type: 'kill', t, killer, reward, ric: !!(bullet && bullet.bounced), bounty: wasBounty, x: t.x, y: t.y, chassis: killer && killer.chassis });
+}
+
+function addScore(g, t, v) {
+  const before = t.tier;
+  t.score += v; t.tier = tierFor(t.score);
+  if (t.tier > before) {
+    const st = tankStats(t); const frac = t.hp / (CHASSIS[t.chassis].hp * (1 + 0.24 * before));
+    t.hp = Math.min(st.maxHp, frac * st.maxHp + st.maxHp * 0.2);
+    g.events.push({ type: 'tierUp', t, tier: t.tier });
+  }
+}
+
+function damageShape(g, s, dmg, src) {
+  s.hp -= dmg; s.hitT = 0.12;
+  if (s.hp <= 0) {
+    const S = SHAPES[s.kind];
+    if (src && src.alive) addScore(g, src, S.score);
+    g.events.push({ type: 'shape', s, src, x: s.x, y: s.y });
+    g.shapes.splice(g.shapes.indexOf(s), 1);
+    if (s.kind === 'relic') g.relicT = 45; else spawnShape(g);
+  }
+}
+
+function stepShapes(g, dt) {
+  for (const s of g.shapes) {
+    s.x += s.vx * dt; s.y += s.vy * dt; s.rot += s.spin * dt; if (s.hitT > -10) s.hitT -= dt;
+    if (s.x < s.r || s.x > g.W - s.r) { s.vx = -s.vx; s.x = clamp(s.x, s.r, g.W - s.r); }
+    if (s.y < s.r || s.y > g.H - s.r) { s.vy = -s.vy; s.y = clamp(s.y, s.r, g.H - s.r); }
+    for (const b of g.blocks) if (pushOutRect(s, b)) { s.vx = -s.vx; s.vy = -s.vy; }
+    // damp toward drift speed
+    const sp = Math.hypot(s.vx, s.vy); if (sp > 16) { s.vx *= 1 - dt * 2; s.vy *= 1 - dt * 2; }
+    if (s.hp < s.maxHp) s.hp = Math.min(s.maxHp, s.hp + s.maxHp * 0.02 * dt);
+  }
+  // tanks push shapes
+  for (const t of g.tanks) {
+    if (!t.alive) continue;
+    const cell = cellAt(g, t.x, t.y);
+    for (const s of cell) {
+      if (!s.kind) continue;
+      const dx = s.x - t.x, dy = s.y - t.y, rr = s.r + t.r, d2 = dx * dx + dy * dy;
+      if (d2 >= rr * rr || d2 < 0.01) continue;
+      const d = Math.sqrt(d2), ov = rr - d, nx = dx / d, ny = dy / d;
+      const heavy = s.kind === 'relic' ? 0.85 : 0.35;
+      s.x += nx * ov * (1 - heavy); s.y += ny * ov * (1 - heavy); t.x -= nx * ov * heavy; t.y -= ny * ov * heavy;
+      s.vx += nx * 40; s.vy += ny * 40;
+    }
+  }
+  if (g.relicT != null) { g.relicT -= dt; if (g.relicT <= 0) { g.relicT = null; spawnShape(g, 'relic'); } }
+}
+
+function stepPickups(g, dt) {
+  g.pickupT -= dt;
+  const max = Math.round(g.W * g.H / 1100000);
+  if (g.pickupT <= 0 && g.pickups.length < max) {
+    g.pickupT = 2.5 + g.rng() * 2.5;
+    let x, y, tries = 0;
+    do { x = 150 + g.rng() * (g.W - 300); y = 150 + g.rng() * (g.H - 300); } while (inBlock(g, x, y, 40) && tries++ < 20);
+    g.pickups.push({ kind: PICKUP_IDS[(g.rng() * PICKUP_IDS.length) | 0], x, y, life: 40, r: 18, bob: g.rng() * TAU });
+  }
+  for (let i = g.pickups.length - 1; i >= 0; i--) {
+    const p = g.pickups[i]; p.life -= dt; p.bob += dt * 3;
+    if (p.life <= 0) { g.pickups.splice(i, 1); continue; }
+    for (const t of g.tanks) {
+      if (!t.alive) continue;
+      const rr = t.r + p.r;
+      if ((t.x - p.x) ** 2 + (t.y - p.y) ** 2 < rr * rr) { applyPickup(g, t, p.kind); g.pickups.splice(i, 1); break; }
+    }
+  }
+}
+
+export function applyPickup(g, t, kind) {
+  const st = tankStats(t);
+  if (kind === 'repair') t.hp = st.maxHp;
+  else { t.fx[kind] = PICKUPS[kind].dur; if (kind === 'shield') t.shieldHp = st.maxHp * 0.8; }
+  g.events.push({ type: 'pickup', t, kind, x: t.x, y: t.y });
+}
+
+function stepSalvage(g, dt) {
+  for (let i = g.salvage.length - 1; i >= 0; i--) {
+    const s = g.salvage[i];
+    s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 1 - dt * 3; s.vy *= 1 - dt * 3;
+    s.x = clamp(s.x, 10, g.W - 10); s.y = clamp(s.y, 10, g.H - 10);
+    if (s.life <= 0) { g.salvage.splice(i, 1); continue; }
+    if (s.life > 24.6) continue; // brief scatter before it can be taken
+    for (const t of g.tanks) {
+      if (!t.alive) continue;
+      const dx = t.x - s.x, dy = t.y - s.y, d2 = dx * dx + dy * dy, mag = t.r + 70;
+      if (d2 < mag * mag) { const d = Math.sqrt(d2) || 1; s.x += dx / d * 260 * dt; s.y += dy / d * 260 * dt; }
+      if (d2 < (t.r + s.r) ** 2) { addScore(g, t, s.v); g.events.push({ type: 'salvage', t, v: s.v, x: s.x, y: s.y }); g.salvage.splice(i, 1); break; }
+    }
+  }
+}
+
+function stepModes(g, dt) {
+  if (g.mode === 'ffa') {
+    // bounty: the leader is marked once they pass 1500
+    let lead = null; for (const t of g.tanks) if (t.alive && (!lead || t.score > lead.score)) lead = t;
+    if (lead && lead.score >= 1500) { if (g.bountyId !== lead.id) { g.bountyId = lead.id; g.bountyT = 0; g.events.push({ type: 'bounty', t: lead }); } g.bountyT += dt; }
+    else { g.bountyId = null; g.bountyT = 0; }
+    return;
+  }
+  if (g.mode === 'zones') {
+    for (const z of g.zones) {
+      let n0 = 0, n1 = 0;
+      for (const t of g.tanks) if (t.alive && (t.x - z.x) ** 2 + (t.y - z.y) ** 2 < z.r * z.r) { if (t.team === 0) n0++; else n1++; }
+      z.n0 = n0; z.n1 = n1;
+      const push = clamp(n0 - n1, -3, 3) * 22 * dt;
+      const prev = z.owner;
+      z.ctrl = clamp(z.ctrl + push, -100, 100);
+      if (z.ctrl >= 100) z.owner = 0; else if (z.ctrl <= -100) z.owner = 1;
+      else if ((z.owner === 0 && z.ctrl <= 0) || (z.owner === 1 && z.ctrl >= 0)) z.owner = -1;
+      if (z.owner !== prev && z.owner >= 0) {
+        g.events.push({ type: 'capture', z, team: z.owner, inside: g.tanks.filter(t => t.alive && t.team === z.owner && (t.x - z.x) ** 2 + (t.y - z.y) ** 2 < z.r * z.r) });
+      }
+      if (z.owner >= 0) g.teamScore[z.owner] += dt;
+    }
+  }
+  const t0 = Math.floor(g.teamScore[0]), t1 = Math.floor(g.teamScore[1]);
+  if (t0 >= g.target || t1 >= g.target || g.time >= g.roundLen) {
+    g.over = true;
+    g.result = { winner: t0 === t1 ? -1 : t0 > t1 ? 0 : 1, score: [t0, t1] };
+    g.events.push({ type: 'roundOver', result: g.result });
+  }
+}
+
+// ---------- bots ----------
+function power(t) { const st = tankStats(t); const c = CHASSIS[t.chassis]; return (t.hp + (t.fx.shield > 0 ? t.shieldHp : 0)) * (st.dmg / st.reload) * (t.fx.spread > 0 ? 1.6 : 1) + 0 * c.hp; }
+
+function botThink(g, t, dt) {
+  const B = t.bot, S = B.skill, st = tankStats(t), c = CHASSIS[t.chassis];
+  B.thinkT -= dt; B.strafeT -= dt; B.dodgeT -= dt;
+  if (B.strafeT <= 0) { B.strafe = g.rng() < 0.5 ? -1 : 1; B.strafeT = 1 + g.rng() * 2.2; }
+  if (B.thinkT <= 0) { B.thinkT = S.react * (0.7 + 0.6 * g.rng()); decide(g, t); }
+
+  let mx = 0, my = 0; let aimAt = null; let wantFire = false;
+  const range = c.range * (t.fx.ricochet > 0 ? 1.05 : 1);
+  const tg = B.target && B.target.alive ? B.target : null;
+  const th = B.threat && B.threat.alive ? B.threat : null;
+  if (B.mode === 'flee' && th) {
+    let ax = t.x - th.x, ay = t.y - th.y; const d = Math.hypot(ax, ay) || 1; ax /= d; ay /= d;
+    // veer sideways a bit so the escape is not a straight line
+    mx = ax + -ay * B.strafe * 0.45; my = ay + ax * B.strafe * 0.45;
+    if (B.goal) { const gx = B.goal.x - t.x, gy = B.goal.y - t.y, gd = Math.hypot(gx, gy) || 1; mx += gx / gd * 0.9; my += gy / gd * 0.9; }
+    if (d < range * 1.1) { aimAt = th; wantFire = true; }
+  } else if (B.mode === 'fight' && tg) {
+    const dx = tg.x - t.x, dy = tg.y - t.y, d = Math.hypot(dx, dy) || 1;
+    const pref = range * (c.id === 'scout' ? 0.6 : c.id === 'bulwark' ? 0.75 : 0.8);
+    const radial = clamp((d - pref) / 120, -1, 1);
+    mx = dx / d * radial + -dy / d * B.strafe * 0.85; my = dy / d * radial + dx / d * B.strafe * 0.85;
+    aimAt = tg; wantFire = d < range * 1.15;
+  } else if ((B.mode === 'pickup' || B.mode === 'zone' || B.mode === 'salvage' || B.mode === 'wander') && B.goal) {
+    const dx = B.goal.x - t.x, dy = B.goal.y - t.y, d = Math.hypot(dx, dy) || 1;
+    if (B.mode === 'zone' && d < (B.goal.r || 100) * 0.5) { mx = -dy / d * B.strafe * 0.5; my = dx / d * B.strafe * 0.5; }
+    else { mx = dx / d; my = dy / d; }
+    if (tg) { const td = Math.hypot(tg.x - t.x, tg.y - t.y); if (td < range * 1.1) { aimAt = tg; wantFire = true; } }
+    else if (B.shape && g.shapes.includes(B.shape)) { aimAt = B.shape; wantFire = Math.hypot(B.shape.x - t.x, B.shape.y - t.y) < range; }
+  } else if (B.mode === 'farm' && B.shape && g.shapes.includes(B.shape)) {
+    const s = B.shape, dx = s.x - t.x, dy = s.y - t.y, d = Math.hypot(dx, dy) || 1;
+    const pref = Math.min(range * 0.6, 260);
+    const radial = clamp((d - pref) / 100, -1, 1);
+    mx = dx / d * radial + -dy / d * 0.25 * B.strafe; my = dy / d * radial + dx / d * 0.25 * B.strafe;
+    aimAt = s; wantFire = d < range;
+  } else {
+    if (!B.goal || Math.hypot(B.goal.x - t.x, B.goal.y - t.y) < 120) B.goal = { x: 200 + g.rng() * (g.W - 400), y: 200 + g.rng() * (g.H - 400) };
+    const dx = B.goal.x - t.x, dy = B.goal.y - t.y, d = Math.hypot(dx, dy) || 1; mx = dx / d * 0.8; my = dy / d * 0.8;
+  }
+  // dodge
+  if (B.dodgeT > 0) { mx = mx * 0.35 + B.dodgeX * 1.3; my = my * 0.35 + B.dodgeY * 1.3; }
+  // avoid blocks and walls
+  const m0 = Math.hypot(mx, my);
+  if (m0 > 0.01) {
+    const look = t.r + 70, fx = t.x + mx / m0 * look, fy = t.y + my / m0 * look;
+    for (const k of g.blocks) {
+      if (!circleRect(fx, fy, t.r + 6, k)) continue;
+      const nx = clamp(fx, k.x, k.x + k.w), ny = clamp(fy, k.y, k.y + k.h);
+      let ax = fx - nx, ay = fy - ny; let ad = Math.hypot(ax, ay);
+      if (ad < 0.01) { ax = fx - (k.x + k.w / 2); ay = fy - (k.y + k.h / 2); ad = Math.hypot(ax, ay) || 1; }
+      // slide along the face: steer perpendicular, toward the side the bot was already heading
+      const px = -ay / ad, py = ax / ad, side = (px * mx + py * my) >= 0 ? 1 : -1;
+      mx = mx * 0.3 + (ax / ad) * 0.7 + px * side * 0.9; my = my * 0.3 + (ay / ad) * 0.7 + py * side * 0.9;
+    }
+    const edge = 140;
+    if (t.x < edge) mx += (edge - t.x) / edge * 1.5; if (t.x > g.W - edge) mx -= (t.x - (g.W - edge)) / edge * 1.5;
+    if (t.y < edge) my += (edge - t.y) / edge * 1.5; if (t.y > g.H - edge) my -= (t.y - (g.H - edge)) / edge * 1.5;
+  }
+  // stuck check
+  B.stuckT += dt;
+  if (B.stuckT > 1.2) { const moved = Math.hypot(t.x - B.lx, t.y - B.ly); if (moved < 30 && m0 > 0.3) { B.strafe = -B.strafe; B.dodgeT = 0.6; const a = g.rng() * TAU; B.dodgeX = Math.cos(a); B.dodgeY = Math.sin(a); } B.lx = t.x; B.ly = t.y; B.stuckT = 0; }
+  const mm = Math.hypot(mx, my); if (mm > 1) { mx /= mm; my /= mm; }
+  accel(t, mx * st.speed, my * st.speed, dt);
+
+  // aim
+  if (aimAt) {
+    let px = aimAt.x, py = aimAt.y;
+    const d = Math.hypot(px - t.x, py - t.y);
+    if (aimAt.vx != null) { const tt = d / st.bs * S.lead; px += (aimAt.vx - t.vx * 0.3) * tt; py += (aimAt.vy - t.vy * 0.3) * tt; }
+    const want = Math.atan2(py - t.y, px - t.x) + B.aimErr;
+    const diff = angDiff(t.aim, want), maxTurn = S.turn * dt;
+    t.aim += clamp(diff, -maxTurn, maxTurn);
+    if (wantFire && Math.abs(diff) < 0.18) tryFire(g, t, st);
+  } else if (mm > 0.1) {
+    const want = Math.atan2(my, mx); t.aim += clamp(angDiff(t.aim, want), -S.turn * dt * 0.5, S.turn * dt * 0.5);
+  }
+}
+
+function decide(g, t) {
+  const B = t.bot, S = B.skill, c = CHASSIS[t.chassis], st = tankStats(t);
+  B.aimErr = (g.rng() - 0.5) * 2 * S.aimErr;
+  const hpFrac = t.hp / st.maxHp;
+  const myP = power(t);
+  const view = 900;
+  // threats and targets
+  let threat = null, threatScore = 0, target = null, targetScore = 0;
+  for (const e of g.tanks) {
+    if (!e.alive || !isEnemy(g, t, e)) continue;
+    const dx = e.x - t.x, dy = e.y - t.y, d = Math.hypot(dx, dy);
+    if (d > view) continue;
+    const eP = power(e), ratio = eP / (myP + 1);
+    const ec = CHASSIS[e.chassis];
+    const inTheirRange = d < ec.range * 1.15;
+    if (inTheirRange || d < 520) {
+      const danger = ratio * (1 - d / view) * (e.lastHitBy === t || t.lastHitBy === e ? 1.4 : 1);
+      if (danger > threatScore) { threatScore = danger; threat = e; }
+    }
+    if (e.grace > 0) continue;
+    let val = (100 + e.score * 0.25 + (g.bountyId === e.id ? 600 : 0)) / (d + 400);
+    val *= Math.pow(clamp(1.6 / (ratio + 0.4), 0.15, 2.5), 0.4 + 0.6 * S.lvl);
+    if (t.lastHitBy === e && t.lastHitT < 3) val *= 1.8;
+    if (e.isPlayer && g.diff === 'easy') val *= 0.8;
+    if (val > targetScore) { targetScore = val; target = e; }
+  }
+  const fleeing = B.mode === 'flee';
+  const fleeHp = S.flee + (fleeing ? 0.2 : 0);
+  const shouldFlee = threat && ((hpFrac < fleeHp && threatScore > 0.25) || threatScore > (fleeing ? 0.9 : 1.6 - B.aggr * 0.4));
+  // pickups
+  let pk = null, pkScore = 0;
+  for (const p of g.pickups) {
+    const d = Math.hypot(p.x - t.x, p.y - t.y); if (d > 650) continue;
+    let v = (p.kind === 'repair' ? (1 - hpFrac) * 3 : p.kind === 'shield' && shouldFlee ? 2 : 0.9) / (d + 120) * 300;
+    if (v > pkScore) { pkScore = v; pk = p; }
+  }
+  // dodge incoming bullets
+  if (g.rng() < S.dodge) {
+    for (const b of g.bullets) {
+      if (!isEnemy(g, b.owner, t)) continue;
+      const rx = t.x - b.x, ry = t.y - b.y; if (rx * rx + ry * ry > 380 * 380) continue;
+      const bv2 = b.vx * b.vx + b.vy * b.vy; const tt = (rx * b.vx + ry * b.vy) / bv2; if (tt < 0 || tt > 0.7) continue;
+      const cx = b.x + b.vx * tt - t.x, cy = b.y + b.vy * tt - t.y; if (cx * cx + cy * cy > (t.r + b.r + 14) ** 2) continue;
+      const bl = Math.sqrt(bv2); let px = -b.vy / bl, py = b.vx / bl;
+      if (px * -cx + py * -cy < 0) { px = -px; py = -py; }
+      B.dodgeX = px; B.dodgeY = py; B.dodgeT = 0.3 + 0.2 * S.lvl; break;
+    }
+  }
+  if (shouldFlee) {
+    B.mode = 'flee'; B.threat = threat; B.target = threat;
+    B.goal = pk && (pk.kind === 'repair' || pk.kind === 'shield' || pk.kind === 'speed') ? pk : null;
+    return;
+  }
+  B.threat = null;
+  const engage = target && targetScore * (0.5 + B.aggr) > 0.42 && Math.hypot(target.x - t.x, target.y - t.y) < c.range * 1.7 + 150;
+  if (pk && pkScore > 1.3 && !(engage && targetScore > 0.6)) { B.mode = 'pickup'; B.goal = pk; B.target = engage ? target : null; return; }
+  if (engage) { B.mode = 'fight'; B.target = target; return; }
+  B.target = null;
+  // salvage nearby
+  let sv = null, svd = 700;
+  for (const s of g.salvage) { const d = Math.hypot(s.x - t.x, s.y - t.y); if (d < svd) { svd = d; sv = s; } }
+  if (sv) { B.mode = 'salvage'; B.goal = sv; return; }
+  if (pk) { B.mode = 'pickup'; B.goal = pk; return; }
+  if (g.mode === 'zones') {
+    let best = null, bv = -1;
+    for (const z of g.zones) {
+      const d = Math.hypot(z.x - t.x, z.y - t.y);
+      const need = z.owner !== t.team ? 2 : (t.team === 0 ? z.ctrl < 100 : z.ctrl > -100) ? 1.2 : 0.35;
+      const v = need / (d + 300) + (t.id % 3 === z.id ? 0.0008 : 0);
+      if (v > bv) { bv = v; best = z; }
+    }
+    if (best && (bv > 0.0012 || t.id % 4 !== 0)) { B.mode = 'zone'; B.goal = best; return; }
+  }
+  // farm shapes
+  let sh = null, shv = 0;
+  const cell = g.shapes;
+  for (let i = 0; i < cell.length; i++) {
+    const s = cell[i]; const dx = s.x - t.x, dy = s.y - t.y; if (Math.abs(dx) > 800 || Math.abs(dy) > 800) continue;
+    const d = Math.hypot(dx, dy);
+    const v = SHAPES[s.kind].score / (SHAPES[s.kind].hp + 20) / (d + 150) * (s.kind === 'relic' ? (t.tier >= 2 ? 3 : 0.3) : 1);
+    if (v > shv) { shv = v; sh = s; }
+  }
+  if (sh) { B.mode = 'farm'; B.shape = sh; return; }
+  B.mode = 'wander';
+}
+
+// ---------- queries ----------
+export function leaderboard(g, n = 10) {
+  return g.tanks.filter(t => t.alive || (t.isPlayer && g.mode !== 'ffa')).sort((a, b) => b.score - a.score).slice(0, n);
+}
+export function rankOf(g, t) { const L = g.tanks.filter(x => x.alive || x === t).sort((a, b) => b.score - a.score); return L.indexOf(t) + 1; }
