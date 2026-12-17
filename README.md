@@ -11,7 +11,7 @@ A top-down tank shooter against 20–40 bots, in the browser. No server, no acco
 - Twist: **Salvage & Bounty.** Destroyed tanks burst into salvage that anyone can grab, so every fight draws scavengers. The Free-for-all leader wears a bounty crown that pays more the longer they lead.
 - Modes: Free-for-all, Teams (first to the kill target) and Zones (hold A, B, C).
 - Two layouts: Open field (scattered walls) or Fortress (a walled keep with four gates around the middle, corner bastions, mirrored cover).
-- ★ Daily arena: the same map all day (seeded by your local date; the layout alternates from 2026-12-18) with one rotating twist: Bank Holiday (every shell ricochets), Glass Cannons, Pickup Storm, Heavy Start, Relic Rush or Overdrive. Your best for the day is saved.
+- ★ Daily arena: the same map all day (seeded by your local date; the layout alternates from 2026-12-18) with one rotating twist: Bank Holiday (every shell ricochets), Glass Cannons, Pickup Storm, Heavy Start, Relic Rush or Overdrive. Strikers adapt to twists (+10% armour, 8% faster reload). Your best for the day is saved.
 - Arenas: Easy (20 bots), Normal (30), Hard (40). Bots have three skill levels and dodge, kite and flee.
 - 20 medals unlock 20 paints in the Garage.
 

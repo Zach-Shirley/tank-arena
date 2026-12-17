@@ -76,10 +76,11 @@ const NO_MODS = {};
 
 export function tankStats(t) {
   const c = CHASSIS[t.chassis], tier = t.tier, M = t.mods || NO_MODS;
+  const adapt = M !== NO_MODS && c.id === 'striker'; // the all-rounder adapts on daily twist days: a little tougher and quicker to reload
   return {
     speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1) * (t.fireSlowT > 0 ? 0.82 : 1) * (M.speed || 1),
-    maxHp: c.hp * (1 + 0.24 * tier),
-    reload: c.reload * (tier >= 3 ? 0.8 : 1) * (M.reload || 1),
+    maxHp: c.hp * (1 + 0.24 * tier) * (adapt ? 1.1 : 1),
+    reload: c.reload * (tier >= 3 ? 0.8 : 1) * (M.reload || 1) * (adapt ? 0.92 : 1),
     dmg: c.dmg * (1 + 0.1 * tier) * 0.8 * (M.dmg || 1),
     bs: c.bs, br: c.br * (1 + 0.08 * tier), life: c.life, recoil: c.recoil,
     r: 24 + 3.6 * tier,
@@ -190,8 +191,8 @@ function makeFortress(g) {
   quad(bx, by, arm, T); quad(bx, by + T, T, arm - T);
   // cover on the long axis, between base and keep
   quad(cx - W * 0.235 - T / 2, cy - 230, T, 190);
-  if (g.mode === 'zones') quad(cx - 330, zoneSpots(g)[0][1] - 130, T, 260); // pillars beside the top and bottom zones
-  else quad(cx - 190, cy - H * 0.3 - T / 2, 190 - 50, T);
+  // (no cover beside the zones: pillars there let the holder sit tight and the round ran away)
+  if (g.mode !== 'zones') quad(cx - 190, cy - H * 0.3 - T / 2, 190 - 50, T);
   g.keep = { x: cx - K, y: cy - K, w: K * 2, h: K * 2 };
   // a little scattered cover in the open, mirrored the same way
   const pre = B.length, want = pre + 4 * Math.max(1, Math.round(W * H / 420000 * 0.3 / 4));
@@ -623,7 +624,9 @@ function stepModes(g, dt) {
       if (z.owner !== prev && z.owner >= 0) {
         g.events.push({ type: 'capture', z, team: z.owner, inside: g.tanks.filter(t => t.alive && t.team === z.owner && (t.x - z.x) ** 2 + (t.y - z.y) ** 2 < z.r * z.r) });
       }
-      if (z.owner >= 0) g.teamScore[z.owner] += dt;
+      if (z.owner >= 0) {
+        g.teamScore[z.owner] += dt;
+      }
     }
   }
   const t0 = Math.floor(g.teamScore[0]), t1 = Math.floor(g.teamScore[1]);
