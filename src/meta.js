@@ -51,7 +51,7 @@ export const ACHIEVEMENTS = [
 
 export function defaultSave() {
   return {
-    v: 1, name: '', chassis: 'striker', mode: 'ffa', diff: 'normal', paint: 'sand', muted: false, seenHelp: false,
+    v: 1, name: '', chassis: 'striker', mode: 'ffa', diff: 'normal', map: 'field', paint: 'sand', muted: false, seenHelp: false,
     ach: {}, stats: { kills: 0, deaths: 0, games: 0, pickups: 0, shield: 0, zones: 0, salvage: 0, chassisKills: {}, playSecs: 0, bestTier: 0 },
     best: {}, daily: { date: '', best: 0, twist: '' }, dailyLog: [],
   };

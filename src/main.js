@@ -1,4 +1,4 @@
-import { createGame, step, CHASSIS, CHASSIS_IDS, MODES, DIFFS, TIER_NAMES, PICKUPS, TWISTS, TWIST_IDS, tankStats, rankOf } from './sim.js';
+import { createGame, step, CHASSIS, CHASSIS_IDS, MODES, DIFFS, TIER_NAMES, PICKUPS, TWISTS, TWIST_IDS, MAPS, tankStats, rankOf } from './sim.js';
 import { drawWorld, drawHud, drawTank, fmt, TEAM_COLORS } from './render.js';
 import { loadSave, writeSave, PAINTS, ACHIEVEMENTS, paintById, paintUnlocked } from './meta.js';
 import { sfx, unlock, setMuted } from './audio.js';
@@ -37,7 +37,9 @@ function targetZoom() {
 // ---------- daily arena ----------
 function todayKey() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
-export function dailyInfo(key = todayKey()) { const h = hashStr('tank-arena:' + key); return { key, seed: h & 0x7fffffff, twist: TWIST_IDS[h % TWIST_IDS.length] }; }
+// from 2026-12-18 the daily alternates layouts, Fortress first (earlier days keep the open field they were played on)
+export function dailyInfo(key = todayKey()) { const h = hashStr('tank-arena:' + key); return { key, seed: h & 0x7fffffff, twist: TWIST_IDS[h % TWIST_IDS.length], map: dailyMap(key) }; }
+function dailyMap(key) { const [y, m, d] = key.split('-').map(Number), n = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(2026, 11, 18)) / 864e5); return n >= 0 && n % 2 === 0 ? 'fortress' : 'field'; }
 let playingDaily = false;
 
 // ---------- menu ----------
@@ -70,11 +72,18 @@ function buildMenu() {
     b.innerHTML = `${D.name}<small>${D.bots} bots</small>`;
     b.onclick = () => { save.diff = id; writeSave(save); sfx.click(); buildMenu(); }; d.appendChild(b);
   }
+  const mp = $('maps'); mp.innerHTML = '';
+  if (!MAPS[save.map]) save.map = 'field';
+  for (const [id, M] of Object.entries(MAPS)) {
+    const b = document.createElement('button'); b.className = save.map === id ? 'on' : '';
+    b.innerHTML = `${M.name}<small>${M.desc}</small>`;
+    b.onclick = () => { save.map = id; writeSave(save); sfx.click(); buildMenu(); }; mp.appendChild(b);
+  }
   const got = ACHIEVEMENTS.filter(a => save.ach[a.id]).length;
   $('achCount').textContent = `${got}/${ACHIEVEMENTS.length}`;
   const di = dailyInfo(), T = TWISTS[di.twist];
   const dBest = save.daily.date === di.key ? save.daily.best : 0;
-  $('dailyInfo').textContent = `${T.name}: ${T.desc} Free-for-all, Normal, same map all day.${dBest ? ' Today\'s best ' + fmt(dBest) + '.' : ''}`;
+  $('dailyInfo').textContent = `${T.name}: ${T.desc} Free-for-all, Normal, ${MAPS[di.map].name.toLowerCase()}, same map all day.${dBest ? ' Today\'s best ' + fmt(dBest) + '.' : ''}`;
   const best = save.best[save.mode + ':' + save.diff];
   $('bestLine').textContent = best ? `Best here: ${fmt(best)}` + (save.mode !== 'ffa' && save.best['wins:' + save.mode] ? ` · ${save.best['wins:' + save.mode]} wins` : '') : '';
 }
@@ -169,8 +178,8 @@ function startGame(daily = false, twistOverride = null) {
   const name = (save.name || '').trim() || 'You';
   playingDaily = !!daily;
   const di = dailyInfo();
-  g = daily ? createGame({ mode: 'ffa', diff: 'normal', seed: di.seed, twist: twistOverride || di.twist, chassis: save.chassis, name, paint: save.paint })
-    : createGame({ mode: save.mode, diff: save.diff, chassis: save.chassis, name, paint: save.paint });
+  g = daily ? createGame({ mode: 'ffa', diff: 'normal', seed: di.seed, twist: twistOverride || di.twist, map: di.map, chassis: save.chassis, name, paint: save.paint })
+    : createGame({ mode: save.mode, diff: save.diff, map: save.map, chassis: save.chassis, name, paint: save.paint });
   g.dailyKey = daily ? di.key : null;
   ui.particles.length = 0; ui.floaters.length = 0; ui.feed.length = 0; ui.marks.length = 0; ui.banner = null;
   V.camX = g.player.x; V.camY = g.player.y; V.zoom = targetZoom();
@@ -179,7 +188,7 @@ function startGame(daily = false, twistOverride = null) {
   state = 'play'; show(null); $('hudBtns').classList.remove('hidden');
   const help = ui.touchMode ? 'Left thumb drives · right thumb aims and fires' : 'WASD drive · mouse aims · click or hold to fire · E auto-fire';
   if (daily) banner('★ ' + TWISTS[g.twist].name, TWISTS[g.twist].desc, '#ffcf70', 4); else
-  banner(MODES[g.mode].name, save.seenHelp ? 'Shoot crates and gems to grow your hull' : help, '#ff8a6f', save.seenHelp ? 2.5 : 6);
+  banner(MODES[g.mode].name + (g.map === 'fortress' ? ' · Fortress' : ''), save.seenHelp ? 'Shoot crates and gems to grow your hull' : help, '#ff8a6f', save.seenHelp ? 2.5 : 6);
   if (!save.seenHelp) { save.seenHelp = true; writeSave(save); setTimeout(() => { if (state === 'play') banner('Grow by score', 'Heavier hulls come automatically. Firing slows you a little, so stop shooting to escape.', '#ffe066', 5); }, 6500); }
   ui.showStickHint = true;
 }

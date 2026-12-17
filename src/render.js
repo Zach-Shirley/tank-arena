@@ -138,6 +138,8 @@ export function drawWorld(ctx, g, V, ui) {
   for (const m of ui.marks) if (vis(m.x, m.y, 10)) { ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.a); ctx.fillRect(-3, -m.w, 6, m.w * 0.42); ctx.fillRect(-3, m.w * 0.58, 6, m.w * 0.42); ctx.restore(); }
   // border
   ctx.strokeStyle = '#7a1f2b'; ctx.lineWidth = 8; ctx.strokeRect(-4, -4, g.W + 8, g.H + 8);
+  // fortress keep floor
+  if (g.keep) { const k = g.keep; ctx.fillStyle = 'rgba(122,31,43,0.10)'; ctx.fillRect(k.x, k.y, k.w, k.h); ctx.strokeStyle = 'rgba(224,54,46,0.18)'; ctx.lineWidth = 2; ctx.setLineDash([18, 14]); ctx.strokeRect(k.x + 30, k.y + 30, k.w - 60, k.h - 60); ctx.setLineDash([]); }
   // zones
   for (const z of g.zones) {
     const col = z.owner === 0 ? '63,134,255' : z.owner === 1 ? '255,74,74' : '220,220,220';

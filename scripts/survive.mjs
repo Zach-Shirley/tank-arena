@@ -3,7 +3,7 @@ import { createGame, step, SKILLS } from '../src/sim.js';
 const [diff='normal', lvl='1', runs='6', chassis='striker'] = process.argv.slice(2);
 const res = []; const FL = { esc: 0, caught: 0 };
 for (let r = 0; r < +runs; r++) {
-  const g = createGame({ mode: 'ffa', diff, seed: 1000 + r * 31, chassis });
+  const g = createGame({ mode: 'ffa', diff, seed: 1000 + r * 31, chassis, twist: process.env.TWIST, map: process.env.MAP });
   const p = g.player; const donor = g.tanks.find(t => t.bot);
   p.bot = { ...structuredClone({ ...donor.bot, target: null, threat: null, goal: null, shape: null, seen: {}, seenAt: {}, ignore: {} }), skill: SKILLS[+lvl], aggr: SKILLS[+lvl].aggr };
   p.isPlayer = false;

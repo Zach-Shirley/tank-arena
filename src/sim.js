@@ -66,6 +66,12 @@ export const TWISTS = {
   overdrive:{ name: 'Overdrive',      desc: 'Everything is faster: tanks move and reload quicker.', speed: 1.25, reload: 0.8 },
 };
 export const TWIST_IDS = Object.keys(TWISTS);
+// Arena layouts. Field: scattered walls. Fortress: a walled keep with four gates in the middle, corner bastions, mirrored cover.
+export const MAPS = {
+  field:    { name: 'Open field', desc: 'Scattered walls, long sight lines.' },
+  fortress: { name: 'Fortress',   desc: 'A walled keep with four gates holds the middle and the relic.' },
+};
+export const MAP_IDS = Object.keys(MAPS);
 const NO_MODS = {};
 
 export function tankStats(t) {
@@ -96,8 +102,9 @@ export function createGame(opts = {}) {
     pickupT: 2, bountyId: null, bountyT: 0,
     grid: null, botCount: opts.bots ?? D.bots, noPlayer: !!opts.noPlayer,
     twist: opts.twist || null, mods: opts.twist ? TWISTS[opts.twist] : NO_MODS,
+    map: MAPS[opts.map] ? opts.map : 'field', keep: null,
   };
-  makeBlocks(g);
+  if (g.map === 'fortress') makeFortress(g); else makeBlocks(g);
   if (mode === 'zones') {
     const cx = W / 2, cy = H / 2;
     g.zones = [{ x: cx, y: cy * 0.45 }, { x: cx, y: cy }, { x: cx, y: cy * 1.55 }].map((z, i) => ({ ...z, r: 210, ctrl: 0, owner: -1, id: i }));
@@ -169,6 +176,36 @@ function makeBlocks(g) {
   }
 }
 
+function zoneSpots(g) { const cx = g.W / 2, cy = g.H / 2; return [[cx, cy * 0.45], [cx, cy], [cx, cy * 1.55]]; }
+function makeFortress(g) {
+  const { W, H, rng } = g, cx = W / 2, cy = H / 2, T = 46, K = 360, GATE = 135;
+  const B = g.blocks;
+  // every piece is added in all four quadrants, so the arena is symmetric left-right and top-bottom
+  const quad = (x, y, w, h) => { for (const [fx, fy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) B.push({ x: fx ? W - x - w : x, y: fy ? H - y - h : y, w, h }); };
+  // the keep: four L-shaped corners leave a gate in the middle of each side
+  quad(cx - K - T / 2, cy - K - T / 2, K - GATE + T / 2, T);
+  quad(cx - K - T / 2, cy - K + T / 2, T, K - GATE - T / 2);
+  // corner bastions: an L facing the keep, out toward each corner
+  const bx = cx - W * 0.31, by = cy - H * 0.29, arm = 250;
+  quad(bx, by, arm, T); quad(bx, by + T, T, arm - T);
+  // cover on the long axis, between base and keep
+  quad(cx - W * 0.235 - T / 2, cy - 230, T, 190);
+  if (g.mode === 'zones') quad(cx - 330, zoneSpots(g)[0][1] - 130, T, 260); // pillars beside the top and bottom zones
+  else quad(cx - 190, cy - H * 0.3 - T / 2, 190 - 50, T);
+  g.keep = { x: cx - K, y: cy - K, w: K * 2, h: K * 2 };
+  // a little scattered cover in the open, mirrored the same way
+  const pre = B.length, want = pre + 4 * Math.max(1, Math.round(W * H / 420000 * 0.3 / 4));
+  const minX = g.mode === 'ffa' ? 150 : 440;
+  let tries = 0;
+  while (B.length < want && tries++ < 400) {
+    const horiz = rng() < 0.5, w = horiz ? 140 + rng() * 160 : 50 + rng() * 30, h = horiz ? 50 + rng() * 30 : 140 + rng() * 160;
+    const x = minX + rng() * (cx - 90 - w - minX), y = 150 + rng() * (cy - 90 - h - 150), b = { x, y, w, h };
+    if (B.some(o => x < o.x + o.w + 140 && x + w + 140 > o.x && y < o.y + o.h + 140 && y + h + 140 > o.y)) continue;
+    if (g.mode === 'zones' && zoneSpots(g).some(([zx, zy]) => circleRect(zx, zy, 260, b))) continue;
+    quad(x, y, w, h);
+  }
+}
+
 function circleRect(cx, cy, r, b) {
   const nx = clamp(cx, b.x, b.x + b.w), ny = clamp(cy, b.y, b.y + b.h);
   return (cx - nx) ** 2 + (cy - ny) ** 2 < r * r;
@@ -197,7 +234,7 @@ export function spawnShape(g, kind) {
   let x, y, tries = 0;
   do {
     if (kind === 'core' && rng() < 0.6) { x = W / 2 + (rng() - 0.5) * W * 0.5; y = H / 2 + (rng() - 0.5) * H * 0.5; }
-    else if (kind === 'relic') { x = W / 2 + (rng() - 0.5) * 300; y = H / 2 + (rng() - 0.5) * 300; }
+    else if (kind === 'relic') { const sp = g.mods.relics && g.mode === 'ffa' ? 0.6 : 0; x = W / 2 + (rng() - 0.5) * (300 + W * sp); y = H / 2 + (rng() - 0.5) * (300 + H * sp); } // Relic Rush spreads them out so it isn't one brawl
     else { x = 60 + rng() * (W - 120); y = 60 + rng() * (H - 120); }
   } while (inBlock(g, x, y, S.r + 10) && tries++ < 20);
   const a = rng() * TAU, sp = 6 + rng() * 10;
@@ -717,7 +754,7 @@ function decide(g, t) {
       if (danger > threatScore) { threatScore = danger; threat = e; }
     }
     if (e.grace > 0 || (B.ignore[e.id] || 0) > g.time) continue;
-    let val = (100 + e.score * 0.25 + (g.bountyId === e.id ? 600 : 0)) / (d + 400);
+    let val = (100 + Math.max(0, e.score - (g.mods.startScore || 0)) * 0.25 + (g.bountyId === e.id ? 600 : 0)) / (d + 400);
     val *= Math.pow(clamp(1.6 / (ratio + 0.4), 0.15, 1.4), 0.4 + 0.6 * S.lvl);
     if (e.tier <= t.tier - 2) val *= 0.45; // small fry: not worth chasing across the map
     if (g.time - e.born < 12 && e.lastHitBy !== t && t.lastHitBy !== e) val *= DIFFS[g.diff].mercy; // leave fresh spawns alone unless they start it (less so on Hard)

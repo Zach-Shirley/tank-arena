@@ -32,6 +32,7 @@ input:focus{border-color:#c0303a}
 .ch .bars{margin-top:4px;display:grid;gap:2px}
 .ch .bar{height:4px;border-radius:2px;background:#33202a;overflow:hidden}.ch .bar i{display:block;height:100%;background:#e0623c}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg.two{grid-template-columns:repeat(2,1fr);margin-top:6px}
 .seg button{padding:10px 4px;border-radius:12px;background:#1a1216;border:2px solid #33202a;font-weight:800;font-size:13px}
 .seg button.on{border-color:#e0362e;background:#2a1418}
 .seg button small{display:block;font-weight:600;font-size:10px;color:#a88;margin-top:2px}
