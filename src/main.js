@@ -110,7 +110,7 @@ function buildGarage() {
     box.appendChild(el);
   }
   const cur = paintById(save.paint);
-  $('paintInfo').textContent = `${cur.name} paint. ${PAINTS.filter(p => paintUnlocked(save, p)).length}/${PAINTS.length} unlocked. Medals unlock paints.`;
+  $('paintInfo').textContent = `${cur.name} paint. ${PAINTS.filter(p => paintUnlocked(save, p)).length}/${PAINTS.length} unlocked. Tap a locked paint to see which medal unlocks it.`;
   previewTank($('preview'), save.chassis, save.paint, 3);
 }
 
@@ -188,6 +188,7 @@ function startGame(daily = false, twistOverride = null) {
   state = 'play'; show(null); $('hudBtns').classList.remove('hidden');
   const help = ui.touchMode ? 'Left thumb drives · right thumb aims and fires' : 'WASD drive · mouse aims · click or hold to fire · E auto-fire';
   if (daily) banner('★ ' + TWISTS[g.twist].name, TWISTS[g.twist].desc, '#ffcf70', 4); else
+  if (g.mode !== 'ffa') banner(MODES[g.mode].name + (g.map === 'fortress' ? ' · Fortress' : '') + ' · You are Blue', g.mode === 'zones' ? 'Stand inside the three circles to capture them. Zones you hold score for Blue.' : `First team to ${g.target} kills wins. Stick with your blue teammates.`, '#7fb0ff', 5); else
   banner(MODES[g.mode].name + (g.map === 'fortress' ? ' · Fortress' : ''), save.seenHelp ? 'Shoot crates and gems to grow your hull' : help, '#ff8a6f', save.seenHelp ? 2.5 : 6);
   if (!save.seenHelp) { save.seenHelp = true; writeSave(save); setTimeout(() => { if (state === 'play') banner('Grow by score', 'Heavier hulls come automatically. Firing slows you a little, so stop shooting to escape.', '#ffe066', 5); }, 6500); }
   ui.showStickHint = true;
@@ -226,7 +227,7 @@ function endGame() {
   writeSave(save);
   $('endTitle').textContent = title; $('endSub').textContent = sub + (isBest && score > 0 ? ' · New best!' : '');
   const secs = Math.round(g.time - (g.mode === 'ffa' ? roundStats.lifeStart : 0));
-  const cells = [[fmt(Math.floor(score)), 'Best score'], [p.kills, 'Tanks destroyed'], [g.mode === 'ffa' ? '#' + roundStats.topRank : roundStats.captures, g.mode === 'ffa' ? 'Top rank' : 'Zones helped'], [`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, 'Time'], [TIER_NAMES[roundStats.maxTier || 0], 'Heaviest hull'], [fmt(save.best[key] || 0), g.dailyKey ? "Today's best" : 'Best here']];
+  const cells = [[fmt(Math.floor(score)), 'Your peak score'], [p.kills, 'Tanks destroyed'], [g.mode === 'ffa' ? '#' + roundStats.topRank : roundStats.captures, g.mode === 'ffa' ? 'Top rank' : 'Zones helped'], [`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, 'Time'], [TIER_NAMES[roundStats.maxTier || 0] + ' ' + CHASSIS[p.chassis].name, 'Heaviest hull'], [fmt(save.best[key] || 0), g.dailyKey ? "Today's best" : 'Best here']];
   $('endStats').innerHTML = cells.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
   setTimeout(() => { if (state === 'end') show('end'); }, g.mode === 'ffa' ? 1100 : 600);
 }

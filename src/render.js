@@ -221,7 +221,7 @@ export function drawHud(ctx, g, V, ui) {
   // leaderboard
   const L = leaderboard(g, small ? 5 : 10);
   const lw = small ? 150 : 200, lx = w - lw - 10, ly = 10;
-  ctx.fillStyle = 'rgba(12,8,12,0.6)'; rr(ctx, lx, ly, lw, 26 + L.length * (small ? 17 : 19) + (p && !L.includes(p) ? 20 : 0), 8); ctx.fill();
+  ctx.fillStyle = small ? 'rgba(12,8,12,0.85)' : 'rgba(12,8,12,0.72)'; rr(ctx, lx, ly, lw, 26 + L.length * (small ? 17 : 19) + (p && !L.includes(p) ? 20 : 0), 8); ctx.fill();
   ctx.fillStyle = '#ff8a8a'; ctx.font = `800 ${small ? 12 : 13}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.fillText('LEADERBOARD', lx + lw / 2, ly + 18);
   ctx.font = `600 ${small ? 11 : 13}px system-ui,sans-serif`;
   const row = (t, i, y) => {
@@ -259,10 +259,16 @@ export function drawHud(ctx, g, V, ui) {
   const next = TIERS[p.tier + 1], prev = TIERS[p.tier];
   const f = next ? (p.score - prev) / (next - prev) : 1;
   ctx.fillStyle = 'rgba(12,8,12,0.7)'; rr(ctx, bx, by, bw, 20, 10); ctx.fill();
-  const gr = ctx.createLinearGradient(bx, 0, bx + bw, 0); gr.addColorStop(0, '#b3202a'); gr.addColorStop(1, '#ff7a3d');
+  const gr = ctx.createLinearGradient(bx, 0, bx + bw, 0); gr.addColorStop(0, '#a87412'); gr.addColorStop(1, '#ffd34d');
   ctx.fillStyle = gr; rr(ctx, bx + 2, by + 2, Math.max(16, (bw - 4) * f), 16, 8); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = '700 12px system-ui,sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(`${TIER_NAMES[p.tier]} ${CHASSIS[p.chassis].name}  ·  ${fmt(p.score)}${next ? ' / ' + fmt(next) : '  ·  MAX'}`, w / 2, by + 14.5);
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; { const tx = `${TIER_NAMES[p.tier]} ${CHASSIS[p.chassis].name}  ·  ${next ? fmt(next) + ' grows to ' + TIER_NAMES[p.tier + 1] : 'heaviest hull'}`; ctx.strokeText(tx, w / 2, by + 14.5); } ctx.fillText(`${TIER_NAMES[p.tier]} ${CHASSIS[p.chassis].name}  ·  ${next ? fmt(next) + ' grows to ' + TIER_NAMES[p.tier + 1] : 'heaviest hull'}`, w / 2, by + 14.5);
+  // armour (health) bar under the hull bar, so the two never get confused
+  if (p.alive) { const st = tankStats(p), hf = Math.max(0, p.hp / st.maxHp), ay = by + 24;
+    ctx.fillStyle = 'rgba(12,8,12,0.7)'; rr(ctx, bx, ay, bw, 12, 6); ctx.fill();
+    ctx.fillStyle = hf > 0.5 ? '#5fd36a' : hf > 0.25 ? '#ffc44d' : '#ff4d4d'; rr(ctx, bx + 2, ay + 2, Math.max(8, (bw - 4) * hf), 8, 4); ctx.fill();
+    if (p.fx.shield > 0 && p.shieldHp > 0) { ctx.fillStyle = 'rgba(120,200,255,0.85)'; rr(ctx, bx + 2, ay + 2, Math.max(6, (bw - 4) * Math.min(1, p.shieldHp / st.maxHp)), 3, 2); ctx.fill(); }
+    ctx.font = '800 9px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#ddd'; ctx.fillText('ARMOUR', bx + 6, ay + 9.5); ctx.textAlign = 'center'; }
   ctx.font = `800 ${small ? 18 : 22}px system-ui,sans-serif`; ctx.fillStyle = '#ffe066';
   ctx.fillText(`${fmt(p.score)}`, w / 2, by - 10);
   // active effects
@@ -290,6 +296,7 @@ export function drawHud(ctx, g, V, ui) {
     ctx.textAlign = 'left'; ctx.fillStyle = '#ff7f7f'; ctx.fillText(Math.floor(g.teamScore[1]), w / 2 + 34, cy + 9);
     ctx.textAlign = 'center'; ctx.font = '700 12px system-ui,sans-serif'; ctx.fillStyle = left < 30 ? '#ff7f7f' : '#ccc'; ctx.fillText(`${mm}:${String(ss).padStart(2, '0')}`, w / 2, cy + 2);
     ctx.fillStyle = '#999'; ctx.font = '600 10px system-ui,sans-serif'; ctx.fillText(`to ${g.target}`, w / 2, cy + 15);
+    if (p) { const mine = p.team === 0; ctx.font = '800 9px system-ui,sans-serif'; ctx.fillStyle = mine ? '#7fb0ff' : '#ff7f7f'; ctx.fillText('YOU', mine ? w / 2 - 52 : w / 2 + 52, cy + 19); }
     ctx.restore();
   }
   // kill feed
