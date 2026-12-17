@@ -30,7 +30,7 @@ function targetZoom() {
   const tier = p ? p.tier : 1;
   const lancer = p && p.chassis === 'lancer' ? 1.12 : 1;
   const m = Math.min(V.w, V.h);
-  const base = m < 600 ? m / ((690 + tier * 55) * lancer) : Math.sqrt(V.w * V.h) / ((1000 + tier * 85) * lancer);
+  const base = m < 600 ? m / ((690 + tier * 40) * lancer) : Math.sqrt(V.w * V.h) / ((1000 + tier * 60) * lancer);
   return Math.max(0.32, Math.min(1.2, base));
 }
 

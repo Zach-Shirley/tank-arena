@@ -233,7 +233,8 @@ export function drawHud(ctx, g, V, ui) {
 
   // minimap
   const ms = small ? 92 : 140, mh = ms * g.H / g.W;
-  const mx = small ? 10 : w - ms - 10, my = small ? 58 : h - mh - 10;
+  const hdr = small && g.mode !== 'ffa' ? 48 : 0;
+  const mx = small ? 10 : w - ms - 10, my = small ? 58 + hdr : h - mh - 10;
   ctx.fillStyle = 'rgba(12,8,12,0.65)'; ctx.fillRect(mx, my, ms, mh); ctx.strokeStyle = '#7a1f2b'; ctx.lineWidth = 2; ctx.strokeRect(mx, my, ms, mh);
   const sx = ms / g.W, sy = mh / g.H;
   ctx.fillStyle = '#4c4049'; for (const k of g.blocks) ctx.fillRect(mx + k.x * sx, my + k.y * sy, Math.max(1.5, k.w * sx), Math.max(1.5, k.h * sy));
@@ -274,16 +275,19 @@ export function drawHud(ctx, g, V, ui) {
   // mode header
   if (g.mode !== 'ffa') {
     const left = Math.max(0, g.roundLen - g.time), mm = Math.floor(left / 60), ss = Math.floor(left % 60);
-    const cy = small ? 22 : 26;
-    ctx.fillStyle = 'rgba(12,8,12,0.7)'; rr(ctx, w / 2 - 95, 8, 190, 40, 10); ctx.fill();
+    const top = small ? 56 : 8, cy = top + (small ? 16 : 18);
+    const hx = small ? 10 + 95 : w / 2;
+    ctx.save(); ctx.translate(hx - w / 2, 0);
+    ctx.fillStyle = 'rgba(12,8,12,0.7)'; rr(ctx, w / 2 - 95, top, 190, 40, 10); ctx.fill();
     ctx.font = '800 20px system-ui,sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#7fb0ff'; ctx.fillText(Math.floor(g.teamScore[0]), w / 2 - 34, cy + 9);
     ctx.textAlign = 'left'; ctx.fillStyle = '#ff7f7f'; ctx.fillText(Math.floor(g.teamScore[1]), w / 2 + 34, cy + 9);
     ctx.textAlign = 'center'; ctx.font = '700 12px system-ui,sans-serif'; ctx.fillStyle = left < 30 ? '#ff7f7f' : '#ccc'; ctx.fillText(`${mm}:${String(ss).padStart(2, '0')}`, w / 2, cy + 2);
     ctx.fillStyle = '#999'; ctx.font = '600 10px system-ui,sans-serif'; ctx.fillText(`to ${g.target}`, w / 2, cy + 15);
+    ctx.restore();
   }
   // kill feed
   ctx.textAlign = small ? 'left' : 'left'; ctx.font = '600 12px system-ui,sans-serif';
-  const kx = small ? 10 : 10, ky = small ? 58 + mh + 18 : 64;
+  const kx = 10, ky = small ? 58 + hdr + mh + 18 : 64;
   ui.feed.slice(-4).forEach((k, i) => { ctx.globalAlpha = Math.min(1, k.life); ctx.fillStyle = k.me ? '#ffe066' : '#ddd'; ctx.fillText(k.text, kx, ky + i * 16); });
   ctx.globalAlpha = 1;
   // bounty arrow

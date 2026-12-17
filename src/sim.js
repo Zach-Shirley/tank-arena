@@ -34,13 +34,13 @@ export const MODES = {
   zones: { name: 'Zones',        desc: 'Hold the three zones to score for your team.' },
 };
 export const DIFFS = {
-  easy:   { name: 'Easy',   bots: 20, mix: [0.65, 0.3, 0.05], size: 3400 },
-  normal: { name: 'Normal', bots: 30, mix: [0.3, 0.5, 0.2],   size: 3900 },
-  hard:   { name: 'Hard',   bots: 40, mix: [0.1, 0.4, 0.5],   size: 4300 },
+  easy:   { name: 'Easy',   bots: 20, mix: [0.7, 0.27, 0.03], size: 3900, head: 2200 },
+  normal: { name: 'Normal', bots: 30, mix: [0.3, 0.5, 0.2],   size: 4000, head: 4000 },
+  hard:   { name: 'Hard',   bots: 40, mix: [0.05, 0.35, 0.6], size: 4100, head: 6500 },
 };
 // Bot skill tiers: reaction (s), aim error (rad), lead factor, dodge chance, aggression, flee threshold, turret turn rate
 export const SKILLS = [
-  { lvl: 0, react: 0.5,  aimErr: 0.2,  lead: 0.25, dodge: 0.15, aggr: 0.45, flee: 0.22, turn: 4.5,  label: 'rookie' },
+  { lvl: 0, react: 0.6,  aimErr: 0.26, lead: 0.2,  dodge: 0.12, aggr: 0.35, flee: 0.22, turn: 4,    label: 'rookie' },
   { lvl: 1, react: 0.3,  aimErr: 0.09, lead: 0.7,  dodge: 0.5,  aggr: 0.62, flee: 0.32, turn: 7.5,  label: 'regular' },
   { lvl: 2, react: 0.16, aimErr: 0.035, lead: 1.0, dodge: 0.85, aggr: 0.75, flee: 0.38, turn: 11,   label: 'ace' },
 ];
@@ -62,7 +62,7 @@ export function tankStats(t) {
     speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1),
     maxHp: c.hp * (1 + 0.24 * tier),
     reload: c.reload * (tier >= 3 ? 0.8 : 1),
-    dmg: c.dmg * (1 + 0.1 * tier),
+    dmg: c.dmg * (1 + 0.1 * tier) * 0.8,
     bs: c.bs, br: c.br * (1 + 0.08 * tier), life: c.life, recoil: c.recoil,
     r: 24 + 3.6 * tier,
   };
@@ -105,7 +105,7 @@ export function createGame(opts = {}) {
     if (mode !== 'ffa') { const t0 = g.tanks.filter(t => t.team === 0).length, t1 = g.tanks.filter(t => t.team === 1).length; team = t0 <= t1 ? 0 : 1; }
     const b = addTank(g, { name: pickName(g), chassis: CHASSIS_IDS[(rng() * 4) | 0], skill: lvl, team });
     // Populate the board: bots start spread across tiers in FFA.
-    if (mode === 'ffa') { const s = Math.floor(Math.pow(rng(), 2.2) * 4200); setScore(b, s); }
+    if (mode === 'ffa') { const s = Math.floor(Math.pow(rng(), 2.2) * D.head); setScore(b, s); }
   }
   return g;
 }
@@ -140,6 +140,21 @@ function circleRect(cx, cy, r, b) {
   const nx = clamp(cx, b.x, b.x + b.w), ny = clamp(cy, b.y, b.y + b.h);
   return (cx - nx) ** 2 + (cy - ny) ** 2 < r * r;
 }
+export function segHitsRect(x1, y1, x2, y2, b, pad = 0) {
+  let t0 = 0, t1 = 1; const dx = x2 - x1, dy = y2 - y1;
+  const p = [-dx, dx, -dy, dy], q = [x1 - (b.x - pad), (b.x + b.w + pad) - x1, y1 - (b.y - pad), (b.y + b.h + pad) - y1];
+  for (let i = 0; i < 4; i++) {
+    if (p[i] === 0) { if (q[i] < 0) return false; continue; }
+    const r = q[i] / p[i];
+    if (p[i] < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return true;
+}
+export function los(g, x1, y1, x2, y2) {
+  const minX = Math.min(x1, x2), maxX = Math.max(x1, x2), minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
+  for (const b of g.blocks) { if (b.x > maxX || b.x + b.w < minX || b.y > maxY || b.y + b.h < minY) continue; if (segHitsRect(x1, y1, x2, y2, b)) return false; }
+  return true;
+}
 function inBlock(g, x, y, r) { for (const b of g.blocks) if (circleRect(x, y, r, b)) return true; return false; }
 
 export function spawnShape(g, kind) {
@@ -164,7 +179,7 @@ export function addTank(g, o) {
     paint: o.paint || null, decal: o.decal || null,
     x: 0, y: 0, vx: 0, vy: 0, hull: 0, aim: 0, r: 24, hp: 1, score: 0, tier: 0,
     reloadT: 0, barrel: 0, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0 }, shieldHp: 0,
-    kills: 0, lifeKills: 0, alive: true, respawnT: 0, grace: 2.5, lastHitT: 99, lastHitBy: null,
+    kills: 0, lifeKills: 0, alive: true, respawnT: 0, grace: 3, lastHitT: 99, lastHitBy: null,
     born: g.time, deaths: 0, recoilT: 0, bestScore: 0,
     // bot
     bot: o.isPlayer ? null : { skill: SKILLS[o.skill ?? 1], mode: 'farm', thinkT: 0, aimErr: 0, strafe: 1, strafeT: 0, dodgeT: 0, dodgeX: 0, dodgeY: 0, goal: null, target: null, threat: null, wanderX: 0, wanderY: 0, aggr: 0, stuckT: 0, lx: 0, ly: 0 },
@@ -239,7 +254,7 @@ export function step(g, dt, input) {
 }
 
 function respawn(g, t) {
-  t.alive = true; t.grace = 2.5; t.lifeKills = 0; t.born = g.time;
+  t.alive = true; t.grace = 3; t.lifeKills = 0; t.born = g.time;
   t.fx = { spread: 0, shield: 0, ricochet: 0, speed: 0 }; t.shieldHp = 0;
   if (t.bot) {
     if (g.mode === 'ffa') { const old = t.name; t.name = pickName(g) || old; t.chassis = CHASSIS_IDS[(g.rng() * 4) | 0]; setScore(t, Math.floor(g.rng() * g.rng() * 700)); }
@@ -283,6 +298,7 @@ function tickTank(g, t, dt) {
 }
 
 function pushOutRect(e, b) {
+  if (e.x + e.r < b.x || e.x - e.r > b.x + b.w || e.y + e.r < b.y || e.y - e.r > b.y + b.h) return false;
   const nx = clamp(e.x, b.x, b.x + b.w), ny = clamp(e.y, b.y, b.y + b.h);
   const dx = e.x - nx, dy = e.y - ny, d2 = dx * dx + dy * dy;
   if (d2 >= e.r * e.r) return false;
@@ -395,7 +411,7 @@ function killTank(g, t, killer, bullet) {
     if (g.mode === 'teams') g.teamScore[killer.team]++;
   }
   // salvage
-  const pool = t.score * 0.35;
+  const pool = t.score * 0.25;
   if (pool >= 30) {
     const n = clamp(Math.round(pool / 120), 2, 12);
     for (let i = 0; i < n; i++) {
@@ -622,6 +638,7 @@ function decide(g, t) {
     if (!e.alive || !isEnemy(g, t, e)) continue;
     const dx = e.x - t.x, dy = e.y - t.y, d = Math.hypot(dx, dy);
     if (d > view) continue;
+    if (!los(g, t.x, t.y, e.x, e.y)) continue;
     const eP = power(e), ratio = eP / (myP + 1);
     const ec = CHASSIS[e.chassis];
     const inTheirRange = d < ec.range * 1.15;
@@ -631,7 +648,8 @@ function decide(g, t) {
     }
     if (e.grace > 0) continue;
     let val = (100 + e.score * 0.25 + (g.bountyId === e.id ? 600 : 0)) / (d + 400);
-    val *= Math.pow(clamp(1.6 / (ratio + 0.4), 0.15, 2.5), 0.4 + 0.6 * S.lvl);
+    val *= Math.pow(clamp(1.6 / (ratio + 0.4), 0.15, 1.4), 0.4 + 0.6 * S.lvl);
+    if (e.tier <= t.tier - 2) val *= 0.45; // small fry: not worth chasing across the map
     if (t.lastHitBy === e && t.lastHitT < 3) val *= 1.8;
     if (e.isPlayer && g.diff === 'easy') val *= 0.8;
     if (val > targetScore) { targetScore = val; target = e; }
@@ -661,10 +679,11 @@ function decide(g, t) {
   if (shouldFlee) {
     B.mode = 'flee'; B.threat = threat; B.target = threat;
     B.goal = pk && (pk.kind === 'repair' || pk.kind === 'shield' || pk.kind === 'speed') ? pk : null;
+    if (!B.goal && S.lvl > 0 || (!B.goal && g.rng() < 0.4)) B.goal = coverFrom(g, t, threat);
     return;
   }
   B.threat = null;
-  const engage = target && targetScore * (0.5 + B.aggr) > 0.42 && Math.hypot(target.x - t.x, target.y - t.y) < c.range * 1.7 + 150;
+  const engage = target && targetScore * (0.5 + B.aggr) > 0.55 && Math.hypot(target.x - t.x, target.y - t.y) < c.range * 1.25 + 120;
   if (pk && pkScore > 1.3 && !(engage && targetScore > 0.6)) { B.mode = 'pickup'; B.goal = pk; B.target = engage ? target : null; return; }
   if (engage) { B.mode = 'fight'; B.target = target; return; }
   B.target = null;
@@ -694,6 +713,21 @@ function decide(g, t) {
   }
   if (sh) { B.mode = 'farm'; B.shape = sh; return; }
   B.mode = 'wander';
+}
+
+function coverFrom(g, t, th) {
+  let best = null, bd = 650;
+  for (const b of g.blocks) {
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    let ux = cx - th.x, uy = cy - th.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    const R = Math.hypot(b.w, b.h) / 2 + t.r + 25;
+    const px = clamp(cx + ux * R, 60, g.W - 60), py = clamp(cy + uy * R, 60, g.H - 60);
+    const d = Math.hypot(px - t.x, py - t.y);
+    // the cover point must not be toward the threat
+    if (Math.hypot(px - th.x, py - th.y) < Math.hypot(t.x - th.x, t.y - th.y) * 0.75) continue;
+    if (d < bd) { bd = d; best = { x: px, y: py }; }
+  }
+  return best;
 }
 
 // ---------- queries ----------
