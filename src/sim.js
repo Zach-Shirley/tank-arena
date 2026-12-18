@@ -146,6 +146,9 @@ export function createGame(opts = {}) {
     }
   }
   if (g.player) placeTank(g, g.player); // now that the bots exist, find the player a quiet spot
+  // team modes shuffle the tank list every tick with their own seeded stream, so neither team is always
+  // first in any loop (thinking, collisions, bullet hits). FFA keeps the fixed order, so daily replays are unchanged.
+  if (mode !== 'ffa') g.orng = rngFrom((seed ^ 0x5bd1e995) >>> 0);
   return g;
 }
 
@@ -342,6 +345,7 @@ export function step(g, dt, input) {
   for (const t of g.tanks) if (t.alive && t.bot && t.bot.mode === 'fight' && t.bot.target && t.bot.target.alive) t.bot.target.hunters++;
   // alternate the update direction each frame so no team always acts last
   g.frame = (g.frame || 0) + 1;
+  if (g.orng) { const A = g.tanks; for (let i = A.length - 1; i > 0; i--) { const j = (g.orng() * (i + 1)) | 0, x = A[i]; A[i] = A[j]; A[j] = x; } }
   const T = g.tanks, n = T.length, rev = g.frame & 1;
   for (let i = 0; i < n; i++) {
     const t = T[rev ? n - 1 - i : i];
