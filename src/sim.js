@@ -79,9 +79,10 @@ const NO_MODS = {};
 export function tankStats(t) {
   const c = CHASSIS[t.chassis], tier = t.tier, M = t.mods || NO_MODS;
   const adapt = M !== NO_MODS && c.id === 'striker'; // the all-rounder adapts on daily twist days: a little tougher and quicker to reload
+  const bwCut = t.bwCut && c.id === 'bulwark' ? 0.88 : 1; // Canyons on Pickup Storm / Bank Holiday days: Bulwark ran away (K/D 1.3-1.4)
   return {
     speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1) * (t.fireSlowT > 0 ? 0.82 : 1) * (M.speed || 1),
-    maxHp: c.hp * (1 + 0.24 * tier) * (adapt ? 1.1 : 1),
+    maxHp: c.hp * (1 + 0.24 * tier) * (adapt ? 1.1 : 1) * bwCut,
     reload: c.reload * (tier >= 3 ? 0.8 : 1) * (M.reload || 1) * (adapt ? 0.92 : 1),
     dmg: c.dmg * (1 + 0.1 * tier) * 0.8 * (M.dmg || 1),
     bs: c.bs, br: c.br * (1 + 0.08 * tier), life: c.life, recoil: c.recoil,
@@ -284,6 +285,7 @@ export function addTank(g, o) {
     bot: o.isPlayer ? null : { skill: SKILLS[o.skill ?? 1], mode: 'farm', thinkT: 0, aimErr: 0, strafe: 1, strafeT: 0, dodgeT: 0, dodgeX: 0, dodgeY: 0, goal: null, target: null, threat: null, wanderX: 0, wanderY: 0, aggr: 0, stuckT: 0, lx: 0, ly: 0, seen: {}, seenAt: {}, ignore: {}, chaseT0: 0, cover: null, bank: null },
   };
   t.mods = g.mods;
+  t.bwCut = g.map === 'canyons' && (g.twist === 'storm' || g.twist === 'ricochet');
   if (t.bot) { t.bot.aggr = clamp(t.bot.skill.aggr + (g.rng() - 0.5) * 0.35, 0.15, 0.95); t.bot.slot = o.slot ?? ((g.rng() * 12) | 0); }
   setScore(t, g.mods.startScore || 0);
   placeTank(g, t);

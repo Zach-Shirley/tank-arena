@@ -83,7 +83,7 @@ function buildMenu() {
   $('achCount').textContent = `${got}/${ACHIEVEMENTS.length}`;
   const di = dailyInfo(), T = TWISTS[di.twist];
   const dBest = save.daily.date === di.key ? save.daily.best : 0;
-  $('dailyInfo').textContent = `${T.name}: ${T.desc} Free-for-all, Normal, ${MAPS[di.map].name.toLowerCase()}, same map all day. Strikers adapt: +10% armour, faster reload.${dBest ? ' Today\'s best ' + fmt(dBest) + '.' : ''}`;
+  $('dailyInfo').textContent = `${T.name}: ${T.desc} Free-for-all, Normal, ${MAPS[di.map].name.toLowerCase()}, same map all day. Strikers adapt: +10% armour, faster reload.${di.map === 'canyons' && (di.twist === 'storm' || di.twist === 'ricochet') ? ' Bulwarks carry 12% less armour here.' : ''}${dBest ? ' Today\'s best ' + fmt(dBest) + '.' : ''}`;
   const best = save.best[save.mode + ':' + save.diff];
   $('bestLine').textContent = best ? `Best here: ${fmt(best)}` + (save.mode !== 'ffa' && save.best['wins:' + save.mode] ? ` · ${save.best['wins:' + save.mode]} wins` : '') : '';
 }
