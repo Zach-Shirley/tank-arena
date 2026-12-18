@@ -7,7 +7,7 @@ A top-down tank shooter against 20–40 bots, in the browser. No server, no acco
 - Pick a chassis at spawn: Scout, Striker, Bulwark or Lancer.
 - Shoot crates, gems and cores for score. Your hull grows heavier on its own as your score climbs (Light → Titan); at Assault you get twin cannons. There are no stat points or class trees.
 - Firing slows your tank a little, so running away means holding fire. Blocks give cover and block line of sight; bots duck behind them between shots and bank ricochet shots off them.
-- Grab pickups lying on the map: Spread Shot, Shield, Ricochet, Overdrive and Repair.
+- Grab pickups lying on the map: Spread Shot, Shield, Ricochet, Overdrive, Repair and Piercer (shells punch through two tanks or crates).
 - Twist: **Salvage & Bounty.** Destroyed tanks burst into salvage that anyone can grab, so every fight draws scavengers. The Free-for-all leader wears a bounty crown that pays more the longer they lead.
 - Modes: Free-for-all, Teams (first to the kill target) and Zones (hold A, B, C).
 - Three layouts: Open field (scattered walls), Fortress (a walled keep with four gates around the middle, corner bastions, mirrored cover) or Canyons (two long ridges cut the arena into three lanes, with three crossings each). On Canyons Zones each zone sits in its own lane and a zone with enemies inside stops scoring.

@@ -91,7 +91,7 @@ function buildMenu() {
 function previewTank(pc, chassis, paint, tier, team) {
   const c2 = pc.getContext('2d'); c2.clearRect(0, 0, pc.width, pc.height);
   const fake = { mode: team != null ? 'teams' : 'ffa' };
-  const t = { x: pc.width * 0.42, y: pc.height / 2, r: Math.min(pc.width, pc.height) * 0.26, chassis, tier, hull: 0, aim: -0.35, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0 }, vx: 0, vy: 0, isPlayer: true, paint, team: team ?? null, grace: 0, recoilT: 0, barrel: 0, odo: 0 };
+  const t = { x: pc.width * 0.42, y: pc.height / 2, r: Math.min(pc.width, pc.height) * 0.26, chassis, tier, hull: 0, aim: -0.35, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0, pierce: 0 }, vx: 0, vy: 0, isPlayer: true, paint, team: team ?? null, grace: 0, recoilT: 0, barrel: 0, odo: 0 };
   drawTank(c2, fake, t, 0, { preview: true });
 }
 
@@ -322,7 +322,7 @@ function handleEvents() {
         if (e.t === p) { banner(`${TIER_NAMES[e.tier]} hull!`, 'More armour and firepower' + (e.tier === 3 ? ' · twin cannons' : ''), '#ffe066', 2.5); if (state === 'play') sfx.tierUp(); burst(p.x, p.y, 30, '#ffe066', 250, 4, 0.7); }
         break;
       case 'pickup':
-        if (e.t === p) { banner(PICKUPS[e.kind].name, e.kind === 'repair' ? 'Armour restored' : `${PICKUPS[e.kind].dur} seconds`, PICKUPS[e.kind].color, 1.6); if (state === 'play') sfx.pickup(); save.stats.pickups++; if (save.stats.pickups >= 25) unlockAch('collector'); }
+        if (e.t === p) { banner(PICKUPS[e.kind].name, e.kind === 'repair' ? 'Armour restored' : e.kind === 'pierce' ? `Shells punch through two targets · ${PICKUPS[e.kind].dur} seconds` : `${PICKUPS[e.kind].dur} seconds`, PICKUPS[e.kind].color, 1.6); if (state === 'play') sfx.pickup(); save.stats.pickups++; if (save.stats.pickups >= 25) unlockAch('collector'); }
         if (near(e.x, e.y)) burst(e.x, e.y, 12, PICKUPS[e.kind].color, 160, 3, 0.4);
         break;
       case 'salvage':

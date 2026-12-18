@@ -6,7 +6,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const TEAM = [{ body: '#3f86ff', dark: '#1d4aa8', name: 'Blue' }, { body: '#ff4a4a', dark: '#a11d1d', name: 'Red' }];
 export const TEAM_COLORS = TEAM;
 const BOT_PAINTS = ['#c9a66b', '#7d8a99', '#9a6b4f', '#6f8f62', '#8a7aa8', '#b8865a', '#5f8a8b', '#a3a35c', '#a56a6a', '#6a7fa5'];
-const PK_ICON = { spread: '⋔', shield: '◈', ricochet: '↯', speed: '»', repair: '+' };
+const PK_ICON = { spread: '⋔', shield: '◈', ricochet: '↯', speed: '»', repair: '+', pierce: '➹' };
 
 function shade(hex, k) {
   const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
@@ -54,7 +54,7 @@ export function drawTank(ctx, g, t, time, opts = {}) {
   const twin = t.tier >= 3;
   let bl = r * 1.35, bwid = r * 0.36;
   if (c.id === 'lancer') { bl = r * 1.75; bwid = r * 0.26; } else if (c.id === 'bulwark') { bl = r * 1.2; bwid = r * 0.52; } else if (c.id === 'scout') { bl = r * 1.2; bwid = r * 0.26; }
-  const tip = t.fx.ricochet > 0 ? '#c38bff' : t.fx.spread > 0 ? '#ffb347' : null;
+  const tip = t.fx.ricochet > 0 ? '#c38bff' : t.fx.pierce > 0 ? '#ff6fd8' : t.fx.spread > 0 ? '#ffb347' : null;
   const barrels = twin ? [-r * 0.32, r * 0.32] : [0];
   for (const off of barrels) {
     const rec = twin ? (((t.barrel ? 1 : -1) * off > 0) ? recoil : 0) : recoil;
@@ -182,7 +182,7 @@ export function drawWorld(ctx, g, V, ui) {
   for (const b of g.bullets) if (vis(b.x, b.y, b.r)) {
     const own = b.owner;
     const col = g.mode !== 'ffa' ? TEAM[own.team].body : own.isPlayer ? paintById(own.paint).body : '#ff5d5d';
-    ctx.fillStyle = b.ric ? '#c38bff' : col; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 2;
+    ctx.fillStyle = b.ric ? '#c38bff' : col; ctx.strokeStyle = b.pierce > 0 ? '#ff6fd8' : 'rgba(0,0,0,0.5)'; ctx.lineWidth = b.pierce > 0 ? 3 : 2;
     if (b.chassis === 'lancer') { const a = Math.atan2(b.vy, b.vx); ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(a); rr(ctx, -b.r * 2.2, -b.r * 0.6, b.r * 3.2, b.r * 1.2, b.r * 0.5); ctx.fill(); ctx.stroke(); ctx.restore(); }
     else { ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.stroke(); }
   }

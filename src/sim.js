@@ -25,6 +25,7 @@ export const PICKUPS = {
   ricochet: { name: 'Ricochet',    dur: 12, color: '#c38bff' },
   speed:    { name: 'Overdrive',   dur: 9,  color: '#7dff8a' },
   repair:   { name: 'Repair',      dur: 0,  color: '#ff6b6b' },
+  pierce:   { name: 'Piercer',     dur: 10, color: '#ff6fd8' }, // shells punch through two tanks or crates; walls still stop them
 };
 const PICKUP_IDS = Object.keys(PICKUPS);
 
@@ -276,7 +277,7 @@ export function addTank(g, o) {
     id: g.nextId++, name: o.name, chassis: o.chassis, isPlayer: !!o.isPlayer, team: o.team ?? null,
     paint: o.paint || null, decal: o.decal || null,
     x: 0, y: 0, vx: 0, vy: 0, hull: 0, aim: 0, r: 24, hp: 1, score: 0, tier: 0,
-    reloadT: 0, barrel: 0, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0 }, shieldHp: 0,
+    reloadT: 0, barrel: 0, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0, pierce: 0 }, shieldHp: 0,
     kills: 0, lifeKills: 0, alive: true, respawnT: 0, grace: 3, lastHitT: 99, lastHitBy: null,
     born: g.time, deaths: 0, recoilT: 0, bestScore: 0,
     // bot
@@ -367,7 +368,7 @@ export function step(g, dt, input) {
 
 function respawn(g, t) {
   t.alive = true; t.grace = 3; t.lifeKills = 0; t.born = g.time;
-  t.fx = { spread: 0, shield: 0, ricochet: 0, speed: 0 }; t.shieldHp = 0;
+  t.fx = { spread: 0, shield: 0, ricochet: 0, speed: 0, pierce: 0 }; t.shieldHp = 0;
   if (t.bot) {
     if (g.mode === 'ffa') { const old = t.name; t.name = pickName(g) || old; t.chassis = CHASSIS_IDS[(g.rng() * 4) | 0]; setScore(t, (g.mods.startScore || 0) + Math.floor(g.rng() * g.rng() * 700)); }
     else setScore(t, Math.floor(t.score * 0.5));
@@ -436,7 +437,7 @@ function tryFire(g, t, st) {
   for (const s of shots) {
     const a = t.aim + s;
     const bx = t.x + ca * (t.r + 14) - sa * off, by = t.y + sa * (t.r + 14) + ca * off;
-    g.bullets.push({ x: bx, y: by, vx: Math.cos(a) * st.bs + t.vx * 0.3, vy: Math.sin(a) * st.bs + t.vy * 0.3, r: st.br, dmg: st.dmg * (s ? 0.7 : 1), owner: t, life: st.life, ric: hasRic(t), bounces: 0, bounced: false, chassis: t.chassis });
+    g.bullets.push({ x: bx, y: by, vx: Math.cos(a) * st.bs + t.vx * 0.3, vy: Math.sin(a) * st.bs + t.vy * 0.3, r: st.br, dmg: st.dmg * (s ? 0.7 : 1), owner: t, life: st.life, ric: hasRic(t), pierce: t.fx.pierce > 0 ? 2 : 0, hit: null, bounces: 0, bounced: false, chassis: t.chassis });
   }
   t.vx -= ca * st.recoil; t.vy -= sa * st.recoil; t.recoilT = 0.1; t.fireSlowT = 0.3;
   g.events.push({ type: 'fire', t });
@@ -486,11 +487,14 @@ function stepBullets(g, dt) {
     if (!dead) {
       const cell = cellAt(g, b.x, b.y);
       for (const e of cell) {
-        if (e === b.owner) continue;
+        if (e === b.owner || (b.hit && b.hit.includes(e))) continue;
         const rr = e.r + b.r; const dx = e.x - b.x, dy = e.y - b.y;
         if (dx * dx + dy * dy > rr * rr) continue;
-        if (e.kind) { damageShape(g, e, b.dmg, b.owner); dead = true; break; }
-        if (e.alive && isEnemy(g, b.owner, e)) { damageTank(g, e, b.dmg, b.owner, b); dead = true; break; }
+        if (e.kind) { damageShape(g, e, b.dmg, b.owner); }
+        else if (e.alive && isEnemy(g, b.owner, e)) { damageTank(g, e, b.dmg, b.owner, b); }
+        else continue;
+        if (b.pierce > 0) { b.pierce--; (b.hit || (b.hit = [])).push(e); } else dead = true;
+        break;
       }
     }
     if (!dead) out.push(b);
@@ -667,7 +671,7 @@ function stepModes(g, dt) {
 }
 
 // ---------- bots ----------
-function power(t) { const st = tankStats(t); const c = CHASSIS[t.chassis]; return (t.hp + (t.fx.shield > 0 ? t.shieldHp : 0)) * (st.dmg / st.reload) * (t.fx.spread > 0 ? 1.6 : 1) + 0 * c.hp; }
+function power(t) { const st = tankStats(t); const c = CHASSIS[t.chassis]; return (t.hp + (t.fx.shield > 0 ? t.shieldHp : 0)) * (st.dmg / st.reload) * (t.fx.spread > 0 ? 1.6 : 1) * (t.fx.pierce > 0 ? 1.2 : 1) + 0 * c.hp; }
 
 function botThink(g, t, dt) {
   const B = t.bot, S = B.skill, st = tankStats(t), c = CHASSIS[t.chassis];
