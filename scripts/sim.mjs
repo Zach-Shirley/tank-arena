@@ -5,7 +5,7 @@ const agg = { kills:{}, deaths:{}, score:{}, life:{}, n:{} , skillK:[0,0,0], ski
 for (const c of CHASSIS_IDS) { agg.kills[c]=0; agg.deaths[c]=0; agg.score[c]=0; agg.n[c]=0; }
 let moveN=0, stillN=0, ricHits=0, bankAims=0, fleeN=0, fleeEsc=0, fleeDie=0, stepMs=[], totalKills=0, shapes=0, pickups=0, maxTier=0, ric=0, bounty=0, caps=0, flee=0, modeCount={};
 for (let s=1; s<=+seeds; s++) {
-  const g = createGame({ mode, diff, seed: s*7919, noPlayer: true, map: process.env.MAP, twist: process.env.TWIST });
+  const g = createGame({ mode, diff, seed: s*7919 + (+process.env.SEED0 || 0), noPlayer: true, map: process.env.MAP, twist: process.env.TWIST });
   const dt=1/60;
   for (let i=0;i<secs*60;i++) {
     const t0=performance.now(); step(g, dt, null); stepMs.push(performance.now()-t0);

@@ -69,7 +69,8 @@ export const TWIST_IDS = Object.keys(TWISTS);
 // Arena layouts. Field: scattered walls. Fortress: a walled keep with four gates in the middle, corner bastions, mirrored cover.
 export const MAPS = {
   field:    { name: 'Open field', desc: 'Scattered walls, long sight lines.' },
-  fortress: { name: 'Fortress',   desc: 'A walled keep with four gates holds the middle and the relic.' },
+  fortress: { name: 'Fortress',   desc: 'A walled keep with four gates holds the middle.' },
+  canyons:  { name: 'Canyons',    desc: 'Two long ridges cut the arena into three lanes.' },
 };
 export const MAP_IDS = Object.keys(MAPS);
 const NO_MODS = {};
@@ -99,13 +100,13 @@ export function createGame(opts = {}) {
     tanks: [], bullets: [], shapes: [], pickups: [], salvage: [], blocks: [], zones: [],
     events: [], over: false, result: null, player: null,
     teamScore: [0, 0], teamKills: [0, 0],
-    roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 15 + Math.round(D.bots * 0.6) : mode === 'zones' ? (diff === 'hard' ? 210 : 300) : 0, contest: mode === 'zones' && diff === 'hard',
+    roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 15 + Math.round(D.bots * 0.6) : mode === 'zones' ? (opts.map === 'canyons' ? 180 : diff === 'hard' ? 210 : 300) : 0, contest: mode === 'zones' && (diff === 'hard' || opts.map === 'canyons'),
     pickupT: 2, bountyId: null, bountyT: 0,
     grid: null, botCount: opts.bots ?? D.bots, noPlayer: !!opts.noPlayer,
     twist: opts.twist || null, mods: opts.twist ? TWISTS[opts.twist] : NO_MODS,
     map: MAPS[opts.map] ? opts.map : 'field', keep: null,
   };
-  if (g.map === 'fortress') makeFortress(g); else makeBlocks(g);
+  if (g.map === 'fortress') makeFortress(g); else if (g.map === 'canyons') makeCanyons(g); else makeBlocks(g);
   if (mode === 'zones') {
     const cx = W / 2, cy = H / 2;
     g.zones = [{ x: cx, y: cy * 0.45 }, { x: cx, y: cy }, { x: cx, y: cy * 1.55 }].map((z, i) => ({ ...z, r: 210, ctrl: 0, owner: -1, id: i }));
@@ -202,6 +203,29 @@ function makeFortress(g) {
     const horiz = rng() < 0.5, w = horiz ? 140 + rng() * 160 : 50 + rng() * 30, h = horiz ? 50 + rng() * 30 : 140 + rng() * 160;
     const x = minX + rng() * (cx - 90 - w - minX), y = 150 + rng() * (cy - 90 - h - 150), b = { x, y, w, h };
     if (B.some(o => x < o.x + o.w + 140 && x + w + 140 > o.x && y < o.y + o.h + 140 && y + h + 140 > o.y)) continue;
+    if (g.mode === 'zones' && zoneSpots(g).some(([zx, zy]) => circleRect(zx, zy, 260, b))) continue;
+    quad(x, y, w, h);
+  }
+}
+
+// Canyons: two ridges at a third and two thirds of the height make three lanes. Each ridge has a crossing
+// in the middle and one in each half; everything is mirrored four ways like the fortress.
+function makeCanyons(g) {
+  const { W, H, rng } = g, cx = W / 2, cy = H / 2, T = 56, B = g.blocks;
+  const quad = (x, y, w, h) => { for (const [fx, fy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) B.push({ x: fx ? W - x - w : x, y: fy ? H - y - h : y, w, h }); };
+  const ry = Math.round(H * 0.355) - T / 2, x0 = g.mode === 'ffa' ? 260 : 470, gx = W * 0.27, GAP = 170, MID = 150;
+  quad(x0, ry, gx - GAP - x0, T);            // ridge, outer run
+  quad(gx + GAP, ry, cx - MID - gx - GAP, T); // ridge, inner run up to the middle crossing
+  g.ridges = [ry, H - ry - T];
+  // (no spurs at the crossings: they made crossings brawls that favoured Bulwarks, K/D 1.29)
+  // pillars in the lanes, mirrored; the middle lane keeps a clear centre for the zone
+  const pre = B.length, want = pre + 4 * Math.max(2, Math.round(W * H / 420000 * 0.28 / 4));
+  const minX = g.mode === 'ffa' ? 150 : 440;
+  let tries = 0;
+  while (B.length < want && tries++ < 500) {
+    const horiz = rng() < 0.55, w = horiz ? 120 + rng() * 140 : 50 + rng() * 30, h = horiz ? 50 + rng() * 30 : 110 + rng() * 120;
+    const x = minX + rng() * (cx - 100 - w - minX), y = 140 + rng() * (cy - 80 - h - 140), b = { x, y, w, h };
+    if (B.some(o => x < o.x + o.w + 150 && x + w + 150 > o.x && y < o.y + o.h + 150 && y + h + 150 > o.y)) continue;
     if (g.mode === 'zones' && zoneSpots(g).some(([zx, zy]) => circleRect(zx, zy, 260, b))) continue;
     quad(x, y, w, h);
   }
