@@ -1,6 +1,7 @@
 // Canvas renderer for Tank Arena.io
 import { CHASSIS, SHAPES, PICKUPS, TIERS, TIER_NAMES, TWISTS, tankStats, leaderboard, rankOf } from './sim.js';
 import { paintById } from './meta.js';
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 const TEAM = [{ body: '#3f86ff', dark: '#1d4aa8', name: 'Blue' }, { body: '#ff4a4a', dark: '#a11d1d', name: 'Red' }];
 export const TEAM_COLORS = TEAM;
@@ -140,6 +141,13 @@ export function drawWorld(ctx, g, V, ui) {
   ctx.strokeStyle = '#7a1f2b'; ctx.lineWidth = 8; ctx.strokeRect(-4, -4, g.W + 8, g.H + 8);
   // fortress keep floor
   if (g.keep) { const k = g.keep; ctx.fillStyle = 'rgba(122,31,43,0.10)'; ctx.fillRect(k.x, k.y, k.w, k.h); ctx.strokeStyle = 'rgba(224,54,46,0.18)'; ctx.lineWidth = 2; ctx.setLineDash([18, 14]); ctx.strokeRect(k.x + 30, k.y + 30, k.w - 60, k.h - 60); ctx.setLineDash([]); }
+  // canyons: a faint floor tint on the middle lane and arrows through each crossing
+  if (g.ridges) { const [r0, r1] = g.ridges, T = g.ridgeT;
+    ctx.fillStyle = 'rgba(122,31,43,0.07)'; ctx.fillRect(0, r0 + T, g.W, r1 - r0 - T);
+    ctx.strokeStyle = 'rgba(255,200,120,0.22)'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    for (const y of [r0 + T / 2, r1 + T / 2]) for (const x of g.crossings) {
+      for (const d of [-1, 1]) { const yy = y + d * 70; ctx.beginPath(); ctx.moveTo(x - 26, yy - d * 18); ctx.lineTo(x, yy + d * 6); ctx.lineTo(x + 26, yy - d * 18); ctx.stroke(); } }
+    ctx.lineCap = 'butt'; }
   // zones
   for (const z of g.zones) {
     const col = z.owner === 0 ? '63,134,255' : z.owner === 1 ? '255,74,74' : '220,220,220';
@@ -240,7 +248,7 @@ export function drawHud(ctx, g, V, ui) {
   const mx = small ? 10 : w - ms - 10, my = small ? 58 + hdr : h - mh - 10;
   ctx.fillStyle = 'rgba(12,8,12,0.65)'; ctx.fillRect(mx, my, ms, mh); ctx.strokeStyle = '#7a1f2b'; ctx.lineWidth = 2; ctx.strokeRect(mx, my, ms, mh);
   const sx = ms / g.W, sy = mh / g.H;
-  ctx.fillStyle = '#4c4049'; for (const k of g.blocks) ctx.fillRect(mx + k.x * sx, my + k.y * sy, Math.max(1.5, k.w * sx), Math.max(1.5, k.h * sy));
+  ctx.fillStyle = '#7d6b77'; for (const k of g.blocks) ctx.fillRect(mx + k.x * sx, my + k.y * sy, Math.max(2, k.w * sx), Math.max(2, k.h * sy));
   for (const z of g.zones) { ctx.fillStyle = z.owner === 0 ? 'rgba(63,134,255,0.6)' : z.owner === 1 ? 'rgba(255,74,74,0.6)' : 'rgba(200,200,200,0.4)'; ctx.beginPath(); ctx.arc(mx + z.x * sx, my + z.y * sy, z.r * sx, 0, 7); ctx.fill(); }
   for (const t of g.tanks) {
     if (!t.alive) continue;
@@ -255,6 +263,16 @@ export function drawHud(ctx, g, V, ui) {
   ctx.strokeRect(mx + (V.camX - w / 2 / V.zoom) * sx, my + (V.camY - h / 2 / V.zoom) * sy, w / V.zoom * sx, h / V.zoom * sy);
 
   if (!p) return;
+  // zone pointers: an arrow at the screen edge for each zone out of view, '!' when enemies are contesting it
+  for (const z of g.zones) {
+    const zx = (z.x - V.camX) * V.zoom + w / 2, zy = (z.y - V.camY) * V.zoom + h / 2, rz = z.r * V.zoom;
+    if (zx > -rz && zx < w + rz && zy > -rz && zy < h + rz) continue;
+    const m = 34, top = small ? 110 : 60, ex = clamp(zx, m, w - m), ey = clamp(zy, top, h - (small ? 120 : 110)), a = Math.atan2(zy - ey, zx - ex);
+    const col = z.owner === 0 ? '#5c9bff' : z.owner === 1 ? '#ff5a5a' : '#ddd';
+    ctx.save(); ctx.translate(ex, ey); ctx.rotate(a); ctx.fillStyle = col; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -10); ctx.lineTo(-4, 0); ctx.lineTo(-8, 10); ctx.closePath(); ctx.stroke(); ctx.fill(); ctx.restore();
+    if (z.contested) { ctx.font = '900 14px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 3; ctx.strokeText('!', ex - Math.cos(a) * 18, ey - Math.sin(a) * 18 + 5); ctx.fillText('!', ex - Math.cos(a) * 18, ey - Math.sin(a) * 18 + 5); }
+  }
   // score + tier bar
   const bw = Math.min(small ? w - 40 : 420, 420), bx = w / 2 - bw / 2, by = small ? h - 54 : h - 62;
   const next = TIERS[p.tier + 1], prev = TIERS[p.tier];

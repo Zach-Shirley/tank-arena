@@ -216,7 +216,7 @@ function makeCanyons(g) {
   const ry = Math.round(H * 0.355) - T / 2, x0 = g.mode === 'ffa' ? 260 : 470, gx = W * 0.27, GAP = 170, MID = 150;
   quad(x0, ry, gx - GAP - x0, T);            // ridge, outer run
   quad(gx + GAP, ry, cx - MID - gx - GAP, T); // ridge, inner run up to the middle crossing
-  g.ridges = [ry, H - ry - T];
+  g.ridges = [ry, H - ry - T]; g.ridgeT = T; g.crossings = [gx, cx, W - gx]; // for drawing the lanes
   // (no spurs at the crossings: they made crossings brawls that favoured Bulwarks, K/D 1.29)
   // pillars in the lanes, mirrored; the middle lane keeps a clear centre for the zone
   const pre = B.length, want = pre + 4 * Math.max(2, Math.round(W * H / 420000 * 0.28 / 4));
