@@ -100,7 +100,7 @@ export function createGame(opts = {}) {
     tanks: [], bullets: [], shapes: [], pickups: [], salvage: [], blocks: [], zones: [],
     events: [], over: false, result: null, player: null,
     teamScore: [0, 0], teamKills: [0, 0],
-    roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 15 + Math.round(D.bots * 0.6) : mode === 'zones' ? (opts.map === 'canyons' ? 180 : diff === 'hard' ? 210 : 300) : 0, contest: mode === 'zones' && (diff === 'hard' || opts.map === 'canyons'),
+    roundLen: mode === 'ffa' ? 0 : 300, target: mode === 'teams' ? 15 + Math.round(D.bots * 0.6) : mode === 'zones' ? (opts.map === 'canyons' ? (diff === 'hard' ? 180 : diff === 'normal' ? 100 : 75) : diff === 'hard' ? 210 : 300) : 0, contest: mode === 'zones' && (diff === 'hard' || opts.map === 'canyons'),
     pickupT: 2, bountyId: null, bountyT: 0,
     grid: null, botCount: opts.bots ?? D.bots, noPlayer: !!opts.noPlayer,
     twist: opts.twist || null, mods: opts.twist ? TWISTS[opts.twist] : NO_MODS,
