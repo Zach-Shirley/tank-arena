@@ -183,14 +183,15 @@ function startGame(daily = false, twistOverride = null) {
   g.dailyKey = daily ? di.key : null;
   ui.particles.length = 0; ui.floaters.length = 0; ui.feed.length = 0; ui.marks.length = 0; ui.banner = null;
   V.camX = g.player.x; V.camY = g.player.y; V.zoom = targetZoom();
-  roundStats = { kills: 0, start: 0, topRank: 99, salvage: 0, shapes: 0, pickups: 0, bestScore: 0, killedBy: null, captures: 0, lifeStart: 0 };
+  roundStats = { kills: 0, start: 0, topRank: 99, salvage: 0, shapes: 0, pickups: 0, bestScore: 0, killedBy: null, captures: 0, lifeStart: 0, zoneSecs: 0 };
+  ui.dmg = [];
   save.stats.games++; writeSave(save);
   state = 'play'; show(null); $('hudBtns').classList.remove('hidden');
   const help = ui.touchMode ? 'Left thumb drives · right thumb aims and fires' : 'WASD drive · mouse aims · click or hold to fire · E auto-fire';
   if (daily) banner('★ ' + TWISTS[g.twist].name, TWISTS[g.twist].desc, '#ffcf70', 4); else
   if (g.mode !== 'ffa') banner(MODES[g.mode].name + (g.map !== 'field' ? ' · ' + MAPS[g.map].name : '') + ' · You are Blue', g.mode === 'zones' ? 'Stand inside the three circles to capture them. Zones you hold score for Blue.' + (g.contest ? ' A zone with enemies inside stops scoring.' : '') : `First team to ${g.target} kills wins. Stick with your blue teammates.`, '#7fb0ff', 5); else
-  banner(MODES[g.mode].name + (g.map !== 'field' ? ' · ' + MAPS[g.map].name : ''), save.seenHelp ? 'Shoot crates and gems to grow your hull' : help, '#ff8a6f', save.seenHelp ? 2.5 : 6);
-  if (!save.seenHelp) { save.seenHelp = true; writeSave(save); setTimeout(() => { if (state === 'play') banner('Grow by score', 'Heavier hulls come automatically. Firing slows you a little, so stop shooting to escape.', '#ffe066', 5); }, 6500); }
+  banner(MODES[g.mode].name + (g.map !== 'field' ? ' · ' + MAPS[g.map].name : ''), save.seenHelp ? 'You join a running arena: the bots already have points. Shoot crates and gems to catch up.' : help, '#ff8a6f', save.seenHelp ? 4 : 6);
+  if (!save.seenHelp) { save.seenHelp = true; writeSave(save); setTimeout(() => { if (state === 'play') banner('Grow by score', 'Heavier hulls come automatically. Firing slows you a little, so stop shooting to escape.', '#ffe066', 5); }, 6500); setTimeout(() => { if (state === 'play' && g.mode === 'ffa') banner('A running arena', 'The bots have been playing a while, so they already have points. Shoot crates, gems and tanks to climb.', '#ff8a6f', 5); }, 12000); }
   ui.showStickHint = true;
 }
 
@@ -227,7 +228,7 @@ function endGame() {
   writeSave(save);
   $('endTitle').textContent = title; $('endSub').textContent = sub + (isBest && score > 0 ? ' · New best!' : '');
   const secs = Math.round(g.time - (g.mode === 'ffa' ? roundStats.lifeStart : 0));
-  const cells = [[fmt(Math.floor(score)), 'Your peak score'], [p.kills, 'Tanks destroyed'], [g.mode === 'ffa' ? '#' + roundStats.topRank : roundStats.captures, g.mode === 'ffa' ? 'Top rank' : 'Zones helped'], [`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, 'Time'], [TIER_NAMES[roundStats.maxTier || 0] + ' ' + CHASSIS[p.chassis].name, 'Heaviest hull'], [fmt(save.best[key] || 0), g.dailyKey ? "Today's best" : 'Best here']];
+  const cells = [[fmt(Math.floor(score)), 'Your peak score'], [p.kills, 'Tanks destroyed'], [g.mode === 'ffa' ? '#' + roundStats.topRank : g.mode === 'zones' ? Math.round(roundStats.zoneSecs) + 's' : g.teamKills[0], g.mode === 'ffa' ? 'Top rank' : g.mode === 'zones' ? 'Time in zones' : 'Blue team kills'], [`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, 'Time'], [TIER_NAMES[roundStats.maxTier || 0] + ' ' + CHASSIS[p.chassis].name, 'Heaviest hull'], [fmt(save.best[key] || 0), g.dailyKey ? "Today's best" : 'Best here']];
   $('endStats').innerHTML = cells.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
   setTimeout(() => { if (state === 'end') show('end'); }, g.mode === 'ffa' ? 1100 : 600);
 }
@@ -280,6 +281,7 @@ function handleEvents() {
         break;
       }
       case 'hit':
+        if (e.t === p && e.src && e.src !== p) { ui.dmg.push({ a: Math.atan2(e.src.y - p.y, e.src.x - p.x), life: 1.2 }); if (ui.dmg.length > 6) ui.dmg.shift(); }
         if (near(e.x, e.y)) burst(e.x, e.y, 5, '#ffd0a0', 160, 3, 0.25);
         if (state === 'play') { if (e.t === p) { sfx.hurt(); ui.shake = Math.min(12, (ui.shake || 0) + e.dmg * 0.25); } else if (e.src === p) sfx.hit(); }
         break;
@@ -441,6 +443,8 @@ function frame(now) {
   ui.particles = ui.particles.filter(p => p.life > 0); if (ui.particles.length > 900) ui.particles.splice(0, ui.particles.length - 900);
   for (const f of ui.floaters) { f.y -= 40 * dt; f.life -= dt; } ui.floaters = ui.floaters.filter(f => f.life > 0);
   for (const f of ui.feed) f.life -= dt; ui.feed = ui.feed.filter(f => f.life > 0);
+  if (ui.dmg) { for (const d of ui.dmg) d.life -= dt; ui.dmg = ui.dmg.filter(d => d.life > 0); }
+  if (state === 'play' && g && g.player && g.player.alive && g.zones.some(z => (g.player.x - z.x) ** 2 + (g.player.y - z.y) ** 2 < z.r * z.r)) roundStats.zoneSecs += dt;
   for (const m of ui.marks) m.life -= dt; ui.marks = ui.marks.filter(m => m.life > 0);
   if (ui.banner) ui.banner.life -= dt;
   // camera

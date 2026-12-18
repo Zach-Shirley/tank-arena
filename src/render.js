@@ -264,14 +264,31 @@ export function drawHud(ctx, g, V, ui) {
 
   if (!p) return;
   // zone pointers: an arrow at the screen edge for each zone out of view, '!' when enemies are contesting it
+  const placed = [];
   for (const z of g.zones) {
     const zx = (z.x - V.camX) * V.zoom + w / 2, zy = (z.y - V.camY) * V.zoom + h / 2, rz = z.r * V.zoom;
     if (zx > -rz && zx < w + rz && zy > -rz && zy < h + rz) continue;
-    const m = 34, top = small ? 110 : 60, ex = clamp(zx, m, w - m), ey = clamp(zy, top, h - (small ? 120 : 110)), a = Math.atan2(zy - ey, zx - ex);
+    const m = 34, top = small ? 110 : 60, ex = clamp(zx, m, w - m);
+    // keep clear of the leaderboard (top right) and the minimap (bottom right on desktop)
+    const right = ex > w - (small ? 170 : 220), lo = right ? (small ? 140 : 250) : top, hi = h - (right && !small ? 170 : small ? 120 : 110);
+    let ey = clamp(zy, lo, hi);
+    // two zones in the same direction would stack: nudge the later pointer along the edge
+    for (let k = 0; k < 4 && placed.some(([px, py]) => Math.abs(px - ex) < 60 && Math.abs(py - ey) < 44); k++) ey = ey + 46 > hi ? ey - 46 : ey + 46;
+    placed.push([ex, ey]);
+    const a = Math.atan2(zy - ey, zx - ex);
     const col = z.owner === 0 ? '#5c9bff' : z.owner === 1 ? '#ff5a5a' : '#ddd';
     ctx.save(); ctx.translate(ex, ey); ctx.rotate(a); ctx.fillStyle = col; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -10); ctx.lineTo(-4, 0); ctx.lineTo(-8, 10); ctx.closePath(); ctx.stroke(); ctx.fill(); ctx.restore();
+    { const dist = Math.round(Math.hypot(z.x - p.x, z.y - p.y) / 10), lx2 = ex - Math.cos(a) * 30, ly2 = ey - Math.sin(a) * 30 + 4;
+      ctx.font = '800 11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 3; ctx.fillStyle = col;
+      const lab = 'ABC'[z.id] + ' ' + dist + 'm'; ctx.strokeText(lab, lx2, ly2); ctx.fillText(lab, lx2, ly2); }
     if (z.contested) { ctx.font = '900 14px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 3; ctx.strokeText('!', ex - Math.cos(a) * 18, ey - Math.sin(a) * 18 + 5); ctx.fillText('!', ex - Math.cos(a) * 18, ey - Math.sin(a) * 18 + 5); }
+  }
+  // damage direction: a red arc around your tank pointing at whoever just hit you
+  if (ui.dmg && ui.dmg.length && p.alive) {
+    const px = (p.x - V.camX) * V.zoom + w / 2, py = (p.y - V.camY) * V.zoom + h / 2, R0 = p.r * V.zoom + 46;
+    for (const d of ui.dmg) { ctx.strokeStyle = `rgba(255,60,50,${Math.min(1, d.life) * 0.85})`; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(px, py, R0, d.a - 0.32, d.a + 0.32); ctx.stroke(); }
+    ctx.lineCap = 'butt';
   }
   // score + tier bar
   const bw = Math.min(small ? w - 40 : 420, 420), bx = w / 2 - bw / 2, by = small ? h - 54 : h - 62;
