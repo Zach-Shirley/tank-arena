@@ -284,6 +284,30 @@ export function drawHud(ctx, g, V, ui) {
       const lab = 'ABC'[z.id] + ' ' + dist + 'm'; ctx.strokeText(lab, lx2, ly2); ctx.fillText(lab, lx2, ly2); }
     if (z.contested) { ctx.font = '900 14px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 3; ctx.strokeText('!', ex - Math.cos(a) * 18, ey - Math.sin(a) * 18 + 5); ctx.fillText('!', ex - Math.cos(a) * 18, ey - Math.sin(a) * 18 + 5); }
   }
+  // killcam label over whoever destroyed you
+  if (ui.killcam && !p.alive) {
+    const k = ui.killcam.k, name = k ? k.name : null;
+    ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 4;
+    ctx.font = `900 ${small ? 20 : 26}px system-ui,sans-serif`; ctx.fillStyle = '#ff5d5d';
+    const t1 = name ? `Destroyed by ${name}` : 'Destroyed'; ctx.strokeText(t1, w / 2, small ? 150 : 110); ctx.fillText(t1, w / 2, small ? 150 : 110);
+    if (k) { ctx.font = `700 ${small ? 12 : 14}px system-ui,sans-serif`; ctx.fillStyle = '#ffd0c0'; const t2 = `${TIER_NAMES[k.tier]} ${CHASSIS[k.chassis].name} · ${fmt(k.score)} points`; ctx.strokeText(t2, w / 2, (small ? 150 : 110) + 22); ctx.fillText(t2, w / 2, (small ? 150 : 110) + 22);
+      if (k.alive) { const kx = (k.x - V.camX) * V.zoom + w / 2, ky = (k.y - V.camY) * V.zoom + h / 2 - k.r * V.zoom - 34; ctx.fillStyle = '#ff5d5d'; ctx.beginPath(); ctx.moveTo(kx - 10, ky - 12); ctx.lineTo(kx + 10, ky - 12); ctx.lineTo(kx, ky); ctx.closePath(); ctx.fill(); } }
+  }
+  // first-run legend: what the shapes are worth and what the gold arrow means
+  if (ui.legendT > 0 && p.alive) {
+    const al = Math.min(1, ui.legendT / 1.5), lw = small ? 168 : 200, lh = small ? 178 : 196, lx = 10, ly = small ? 190 : Math.round(h / 2 - lh / 2);
+    ctx.globalAlpha = al; ctx.fillStyle = 'rgba(12,8,12,0.82)'; rr(ctx, lx, ly, lw, lh, 10); ctx.fill(); ctx.strokeStyle = '#4a1820'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.font = `800 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#ff8a8a'; ctx.fillText('SHOOT FOR POINTS', lx + 10, ly + 18);
+    const rows = [['crate', 'Crate', '10'], ['gem', 'Gem', '25'], ['core', 'Core', '130'], ['relic', 'Relic (tough)', '800']];
+    rows.forEach(([kind, label, pts], i) => { const y = ly + 40 + i * (small ? 26 : 29);
+      drawShape(ctx, { kind, x: lx + 22, y, rot: 0, r: Math.min(12, SHAPES[kind].r * 0.6), hitT: -10, hp: 1, maxHp: 1 });
+      ctx.font = `700 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#eee'; ctx.textAlign = 'left'; ctx.fillText(label, lx + 42, y + 4); ctx.textAlign = 'right'; ctx.fillStyle = '#ffe066'; ctx.fillText(pts, lx + lw - 10, y + 4); });
+    const by2 = ly + 40 + 4 * (small ? 26 : 29);
+    ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.moveTo(lx + 30, by2 - 2); ctx.lineTo(lx + 14, by2 - 10); ctx.lineTo(lx + 18, by2 - 2); ctx.lineTo(lx + 14, by2 + 6); ctx.closePath(); ctx.fill();
+    ctx.textAlign = 'left'; ctx.font = `700 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#eee'; ctx.fillText('Gold arrow: the bounty', lx + 42, by2 + 2);
+    ctx.fillStyle = '#b9a3a8'; ctx.font = `600 ${small ? 10 : 11}px system-ui,sans-serif`; ctx.fillText('top tank, big bonus if you', lx + 42, by2 + 17); ctx.fillText('destroy it', lx + 42, by2 + 30);
+    ctx.globalAlpha = 1;
+  }
   // damage direction: a red arc around your tank pointing at whoever just hit you
   if (ui.dmg && ui.dmg.length && p.alive) {
     const px = (p.x - V.camX) * V.zoom + w / 2, py = (p.y - V.camY) * V.zoom + h / 2, R0 = p.r * V.zoom + 46;

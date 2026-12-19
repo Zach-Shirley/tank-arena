@@ -65,3 +65,6 @@ input:focus{border-color:#c0303a}
 .toast small{display:block;font-weight:600;color:#e8c08a;font-size:11px}
 @keyframes tin{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 @media (max-width:420px){h1{font-size:28px}.ch{font-size:11px}.ch canvas{width:56px;height:42px}}
+
+/* wide but short screens (e.g. 1280x760): two columns so Garage/Medals/Records stay on screen */
+@media (min-width:760px) and (max-height:900px){.menuPanel{max-width:840px;columns:2;column-gap:22px;column-fill:balance}.menuPanel>*{break-inside:avoid}.menuPanel h1{column-span:all}#lblMode{break-before:column;margin-top:2px}}

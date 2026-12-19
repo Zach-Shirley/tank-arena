@@ -184,7 +184,8 @@ function startGame(daily = false, twistOverride = null) {
   ui.particles.length = 0; ui.floaters.length = 0; ui.feed.length = 0; ui.marks.length = 0; ui.banner = null;
   V.camX = g.player.x; V.camY = g.player.y; V.zoom = targetZoom();
   roundStats = { kills: 0, start: 0, topRank: 99, salvage: 0, shapes: 0, pickups: 0, bestScore: 0, killedBy: null, captures: 0, lifeStart: 0, zoneSecs: 0 };
-  ui.dmg = [];
+  ui.dmg = []; ui.killcam = null;
+  ui.legendT = save.seenLegend ? 0 : 14; if (!save.seenLegend) { save.seenLegend = true; writeSave(save); }
   save.stats.games++; writeSave(save);
   state = 'play'; show(null); $('hudBtns').classList.remove('hidden');
   const help = ui.touchMode ? 'Left thumb drives · right thumb aims and fires' : 'WASD drive · mouse aims · click or hold to fire · E auto-fire';
@@ -315,8 +316,10 @@ function handleEvents() {
         if (t === p) {
           save.stats.deaths++; roundStats.killedBy = k ? `${k.name} (${TIER_NAMES[k.tier]} ${CHASSIS[k.chassis].name})` : null;
           ui.shake = 18; writeSave(save);
-          if (g.mode === 'ffa') { checkLiveAch(); endGame(); }
-          else banner('Destroyed', k ? `by ${k.name}` : '', '#ff5d5d', 2);
+          // killcam: the camera follows whoever destroyed you for a moment before the end screen / respawn
+          ui.banner = null;
+          ui.killcam = { k: k && k !== p ? k : null, life: g.mode === 'ffa' ? 2.2 : Math.min(2.5, p.respawnT || 2.5) };
+          if (g.mode === 'ffa') checkLiveAch();
         }
         break;
       }
@@ -443,13 +446,17 @@ function frame(now) {
   ui.particles = ui.particles.filter(p => p.life > 0); if (ui.particles.length > 900) ui.particles.splice(0, ui.particles.length - 900);
   for (const f of ui.floaters) { f.y -= 40 * dt; f.life -= dt; } ui.floaters = ui.floaters.filter(f => f.life > 0);
   for (const f of ui.feed) f.life -= dt; ui.feed = ui.feed.filter(f => f.life > 0);
+  if (ui.killcam) { ui.killcam.life -= dt; if (ui.killcam.life <= 0) { ui.killcam = null; if (state === 'play' && g.mode === 'ffa' && g.player && !g.player.alive) endGame(); } }
   if (ui.dmg) { for (const d of ui.dmg) d.life -= dt; ui.dmg = ui.dmg.filter(d => d.life > 0); }
   if (state === 'play' && g && g.player && g.player.alive && g.zones.some(z => (g.player.x - z.x) ** 2 + (g.player.y - z.y) ** 2 < z.r * z.r)) roundStats.zoneSecs += dt;
   for (const m of ui.marks) m.life -= dt; ui.marks = ui.marks.filter(m => m.life > 0);
   if (ui.banner) ui.banner.life -= dt;
+  if (ui.legendT > 0 && state === 'play') ui.legendT -= dt;
   // camera
   const p = g.player;
-  if (p && (p.alive || g.mode === 'ffa')) { const k = 1 - Math.exp(-dt * 8); V.camX += (p.x - V.camX) * k; V.camY += (p.y - V.camY) * k; }
+  const kc = ui.killcam && ui.killcam.k && ui.killcam.k.alive ? ui.killcam.k : null;
+  if (kc) { const k = 1 - Math.exp(-dt * 4); V.camX += (kc.x - V.camX) * k; V.camY += (kc.y - V.camY) * k; }
+  else if (p && (p.alive || g.mode === 'ffa')) { const k = 1 - Math.exp(-dt * 8); V.camX += (p.x - V.camX) * k; V.camY += (p.y - V.camY) * k; }
   else if (!p) { // attract mode: drift after the leader
     const lead = g.tanks.filter(t => t.alive).sort((a, b) => b.score - a.score)[0];
     if (lead) { const k = 1 - Math.exp(-dt * 1.2); V.camX += (lead.x - V.camX) * k; V.camY += (lead.y - V.camY) * k; }
