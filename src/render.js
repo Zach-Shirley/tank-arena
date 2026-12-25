@@ -222,9 +222,14 @@ export function drawWorld(ctx, g, V, ui) {
 }
 
 // screen rectangle the current banner covers (title + wrapped subtitle), or null
-function bannerLines(ctx, sub, w, small) {
+// widest the banner may be: on short screens it shares rows with the leaderboard, so wrap before it
+function bannerMaxW(w, h, small) {
+  const lw = small ? 150 : 200, lbBottom = 10 + 26 + (small ? 5 : 10) * (small ? 17 : 19) + 22;
+  return h * 0.3 - (small ? 26 : 34) < lbBottom ? Math.max(160, Math.min(w - 28, 560, w - 2 * (lw + 24))) : Math.min(w - 28, 560);
+}
+function bannerLines(ctx, sub, w, small, h) {
   ctx.font = `700 ${small ? 13 : 15}px system-ui,sans-serif`;
-  const lines = [], maxW = Math.min(w - 28, 560); let cur = '';
+  const lines = [], maxW = bannerMaxW(w, h, small); let cur = '';
   for (const word of sub.split(' ')) { const tryL = cur ? cur + ' ' + word : word; if (ctx.measureText(tryL).width > maxW && cur) { lines.push(cur); cur = word; } else cur = tryL; }
   if (cur) lines.push(cur);
   return lines;
@@ -232,14 +237,14 @@ function bannerLines(ctx, sub, w, small) {
 function bannerBox(ctx, ui, w, h, small) {
   if (!ui.banner || ui.banner.life <= 0) return null;
   ctx.font = `900 ${small ? 22 : 30}px system-ui,sans-serif`; let tw = ctx.measureText(ui.banner.text).width, y1 = h * 0.3 + 8;
-  if (ui.banner.sub) { const L = bannerLines(ctx, ui.banner.sub, w, small); for (const ln of L) tw = Math.max(tw, ctx.measureText(ln).width); y1 = h * 0.3 + 26 + (L.length - 1) * (small ? 17 : 19) + 8; }
+  if (ui.banner.sub) { const L = bannerLines(ctx, ui.banner.sub, w, small, h); for (const ln of L) tw = Math.max(tw, ctx.measureText(ln).width); y1 = h * 0.3 + 26 + (L.length - 1) * (small ? 17 : 19) + 8; }
   return { x0: w / 2 - tw / 2 - 8, x1: w / 2 + tw / 2 + 8, y0: h * 0.3 - (small ? 26 : 34), y1 };
 }
 function fmt(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : Math.floor(n).toLocaleString(); }
 export { fmt };
 
 export function drawHud(ctx, g, V, ui) {
-  const { w, h } = V, p = g.player, small = w < 600;
+  const { w, h } = V, p = g.player, narrow = w < 600, short = h < 500, small = narrow || short; // short = sideways phones
   ctx.textBaseline = 'alphabetic';
   // leaderboard
   const L = leaderboard(g, small ? 5 : 10);
@@ -257,9 +262,10 @@ export function drawHud(ctx, g, V, ui) {
   if (p && !L.includes(p)) row(p, rankOf(g, p) - 1, ly + 38 + L.length * (small ? 17 : 19) + 4);
 
   // minimap
-  const ms = small ? 92 : 140, mh = ms * g.H / g.W;
-  const hdr = small && g.mode !== 'ffa' ? 48 : 0;
+  const ms = short && !narrow ? 76 : small ? 92 : 140, mh = ms * g.H / g.W;
+  const hdr = narrow && g.mode !== 'ffa' ? 48 : 0; // the team score box drops under the buttons only on narrow screens
   const mx = small ? 10 : w - ms - 10, my = small ? 58 + hdr : h - mh - 10;
+  ui.hudRects = { lb: [lx, ly, lx + lw, ly + 26 + L.length * (small ? 17 : 19) + (p && !L.includes(p) ? 20 : 0)], mm: [mx, my, mx + ms, my + mh] }; // for layout tests
   ctx.fillStyle = 'rgba(12,8,12,0.65)'; ctx.fillRect(mx, my, ms, mh); ctx.strokeStyle = '#7a1f2b'; ctx.lineWidth = 2; ctx.strokeRect(mx, my, ms, mh);
   const sx = ms / g.W, sy = mh / g.H;
   ctx.fillStyle = '#7d6b77'; for (const k of g.blocks) ctx.fillRect(mx + k.x * sx, my + k.y * sy, Math.max(2, k.w * sx), Math.max(2, k.h * sy));
@@ -309,25 +315,30 @@ export function drawHud(ctx, g, V, ui) {
   }
   // first-run legend: what the shapes are worth and what the gold arrow means
   ui.legendWait = false; ui.legendRect = null;
+  { const b0 = bannerBox(ctx, ui, w, h, small); ui.bbRect = b0 ? [b0.x0, b0.y0, b0.x1, b0.y1] : null; }
   if (ui.legendT > 0 && p.alive) {
-    const lw = small ? 168 : 200, lh = small ? 178 : 196, lx = 10;
-    let ly = small ? 190 : Math.round(h / 2 - lh / 2);
+    // short screens (sideways phones): a compact card under the leaderboard, same width, so the banner (which wraps clear of that column) never meets it
+    const top = short ? 28 : 40, rowH = short ? 19 : small ? 26 : 29;
+    const lw = short ? 150 : small ? 168 : 200, lh = top + 4 * rowH + (short ? 22 : 38), lx = short ? w - lw - 10 : 10;
+    let ly = short ? Math.round((ui.hudRects ? ui.hudRects.lb[3] : 141) + 10) : small ? 190 : Math.round(h / 2 - lh / 2);
+    if (short && ly + lh > h - 84) { ui.legendWait = true; ly = -1; } // never down into the score bar
     // never under the banner: if one is showing and they would overlap, drop the legend below it, or wait if there is no room
     const bb = bannerBox(ctx, ui, w, h, small);
-    if (bb && lx < bb.x1 && lx + lw > bb.x0 && ly < bb.y1 && ly + lh > bb.y0) { ly = Math.round(bb.y1 + 12); if (ly + lh > h - (small ? 200 : 10)) { ui.legendWait = true; ly = -1; } }
+    if (ui.touchMode && ui.showStickHint && h < 500) { ui.legendWait = true; ly = -1; }
+    if (ly >= 0 && bb && lx < bb.x1 && lx + lw > bb.x0 && ly < bb.y1 && ly + lh > bb.y0) { ly = Math.round(bb.y1 + 12); if (ly + lh > h - (short ? 84 : small ? 200 : 10)) { ui.legendWait = true; ly = -1; } }
     if (ly >= 0) {
     ui.legendRect = { x0: lx, y0: ly, x1: lx + lw, y1: ly + lh };
     const al = Math.min(1, ui.legendT / 1.5);
     ctx.globalAlpha = al; ctx.fillStyle = 'rgba(12,8,12,0.82)'; rr(ctx, lx, ly, lw, lh, 10); ctx.fill(); ctx.strokeStyle = '#4a1820'; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.textAlign = 'left'; ctx.font = `800 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#ff8a8a'; ctx.fillText('SHOOT FOR POINTS', lx + 10, ly + 18);
+    ctx.textAlign = 'left'; ctx.font = `800 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#ff8a8a'; ctx.fillText('SHOOT FOR POINTS', lx + 10, ly + (short ? 15 : 18));
     const rows = [['crate', 'Crate', '10'], ['gem', 'Gem', '25'], ['core', 'Core', '130'], ['relic', 'Relic (tough)', '800']];
-    rows.forEach(([kind, label, pts], i) => { const y = ly + 40 + i * (small ? 26 : 29);
-      drawShape(ctx, { kind, x: lx + 22, y, rot: 0, r: Math.min(12, SHAPES[kind].r * 0.6), hitT: -10, hp: 1, maxHp: 1 });
+    rows.forEach(([kind, label, pts], i) => { const y = ly + top + i * rowH;
+      drawShape(ctx, { kind, x: lx + 22, y, rot: 0, r: Math.min(short ? 9 : 12, SHAPES[kind].r * 0.6), hitT: -10, hp: 1, maxHp: 1 });
       ctx.font = `700 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#eee'; ctx.textAlign = 'left'; ctx.fillText(label, lx + 42, y + 4); ctx.textAlign = 'right'; ctx.fillStyle = '#ffe066'; ctx.fillText(pts, lx + lw - 10, y + 4); });
-    const by2 = ly + 40 + 4 * (small ? 26 : 29);
+    const by2 = ly + top + 4 * rowH;
     ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.moveTo(lx + 30, by2 - 2); ctx.lineTo(lx + 14, by2 - 10); ctx.lineTo(lx + 18, by2 - 2); ctx.lineTo(lx + 14, by2 + 6); ctx.closePath(); ctx.fill();
-    ctx.textAlign = 'left'; ctx.font = `700 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#eee'; ctx.fillText('Gold arrow: the bounty', lx + 42, by2 + 2);
-    ctx.fillStyle = '#b9a3a8'; ctx.font = `600 ${small ? 10 : 11}px system-ui,sans-serif`; ctx.fillText('top tank, big bonus if you', lx + 42, by2 + 17); ctx.fillText('destroy it', lx + 42, by2 + 30);
+    ctx.textAlign = 'left'; ctx.font = `700 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#eee'; ctx.fillText(short ? 'Gold arrow: bounty' : 'Gold arrow: the bounty', lx + 42, by2 + 2);
+    ctx.fillStyle = '#b9a3a8'; ctx.font = `600 ${small ? 10 : 11}px system-ui,sans-serif`; if (short) ctx.fillText('top tank, big bonus', lx + 42, by2 + 15); else { ctx.fillText('top tank, big bonus if you', lx + 42, by2 + 17); ctx.fillText('destroy it', lx + 42, by2 + 30); }
     ctx.globalAlpha = 1;
     }
   }
@@ -371,8 +382,8 @@ export function drawHud(ctx, g, V, ui) {
   // mode header
   if (g.mode !== 'ffa') {
     const left = Math.max(0, g.roundLen - g.time), mm = Math.floor(left / 60), ss = Math.floor(left % 60);
-    const top = small ? 56 : 8, cy = top + (small ? 16 : 18);
-    const hx = small ? 10 + 95 : w / 2;
+    const top = narrow ? 56 : 8, cy = top + (narrow ? 16 : 18);
+    const hx = narrow ? 10 + 95 : w / 2;
     ctx.save(); ctx.translate(hx - w / 2, 0);
     ctx.fillStyle = 'rgba(12,8,12,0.7)'; rr(ctx, w / 2 - 95, top, 190, 40, 10); ctx.fill();
     ctx.font = '800 20px system-ui,sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#7fb0ff'; ctx.fillText(Math.floor(g.teamScore[0]), w / 2 - 34, cy + 9);
@@ -404,10 +415,7 @@ export function drawHud(ctx, g, V, ui) {
     ctx.font = `900 ${small ? 22 : 30}px system-ui,sans-serif`; ctx.textAlign = 'center';
     ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(ui.banner.text, w / 2, h * 0.3); ctx.fillStyle = ui.banner.c || '#ffe066'; ctx.fillText(ui.banner.text, w / 2, h * 0.3);
     if (ui.banner.sub) {
-      ctx.font = `700 ${small ? 13 : 15}px system-ui,sans-serif`; ctx.lineWidth = 4;
-      const lines = [], maxW = Math.min(w - 28, 560); let cur = '';
-      for (const word of ui.banner.sub.split(' ')) { const tryL = cur ? cur + ' ' + word : word; if (ctx.measureText(tryL).width > maxW && cur) { lines.push(cur); cur = word; } else cur = tryL; }
-      if (cur) lines.push(cur);
+      const lines = bannerLines(ctx, ui.banner.sub, w, small, h); ctx.lineWidth = 4;
       lines.forEach((ln, i) => { const y = h * 0.3 + 26 + i * (small ? 17 : 19); ctx.strokeText(ln, w / 2, y); ctx.fillStyle = '#eee'; ctx.fillText(ln, w / 2, y); });
     }
     ctx.globalAlpha = 1;
