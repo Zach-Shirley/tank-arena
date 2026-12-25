@@ -221,6 +221,20 @@ export function drawWorld(ctx, g, V, ui) {
   ctx.restore();
 }
 
+// screen rectangle the current banner covers (title + wrapped subtitle), or null
+function bannerLines(ctx, sub, w, small) {
+  ctx.font = `700 ${small ? 13 : 15}px system-ui,sans-serif`;
+  const lines = [], maxW = Math.min(w - 28, 560); let cur = '';
+  for (const word of sub.split(' ')) { const tryL = cur ? cur + ' ' + word : word; if (ctx.measureText(tryL).width > maxW && cur) { lines.push(cur); cur = word; } else cur = tryL; }
+  if (cur) lines.push(cur);
+  return lines;
+}
+function bannerBox(ctx, ui, w, h, small) {
+  if (!ui.banner || ui.banner.life <= 0) return null;
+  ctx.font = `900 ${small ? 22 : 30}px system-ui,sans-serif`; let tw = ctx.measureText(ui.banner.text).width, y1 = h * 0.3 + 8;
+  if (ui.banner.sub) { const L = bannerLines(ctx, ui.banner.sub, w, small); for (const ln of L) tw = Math.max(tw, ctx.measureText(ln).width); y1 = h * 0.3 + 26 + (L.length - 1) * (small ? 17 : 19) + 8; }
+  return { x0: w / 2 - tw / 2 - 8, x1: w / 2 + tw / 2 + 8, y0: h * 0.3 - (small ? 26 : 34), y1 };
+}
 function fmt(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : Math.floor(n).toLocaleString(); }
 export { fmt };
 
@@ -294,8 +308,16 @@ export function drawHud(ctx, g, V, ui) {
       if (k.alive) { const kx = (k.x - V.camX) * V.zoom + w / 2, ky = (k.y - V.camY) * V.zoom + h / 2 - k.r * V.zoom - 34; ctx.fillStyle = '#ff5d5d'; ctx.beginPath(); ctx.moveTo(kx - 10, ky - 12); ctx.lineTo(kx + 10, ky - 12); ctx.lineTo(kx, ky); ctx.closePath(); ctx.fill(); } }
   }
   // first-run legend: what the shapes are worth and what the gold arrow means
+  ui.legendWait = false; ui.legendRect = null;
   if (ui.legendT > 0 && p.alive) {
-    const al = Math.min(1, ui.legendT / 1.5), lw = small ? 168 : 200, lh = small ? 178 : 196, lx = 10, ly = small ? 190 : Math.round(h / 2 - lh / 2);
+    const lw = small ? 168 : 200, lh = small ? 178 : 196, lx = 10;
+    let ly = small ? 190 : Math.round(h / 2 - lh / 2);
+    // never under the banner: if one is showing and they would overlap, drop the legend below it, or wait if there is no room
+    const bb = bannerBox(ctx, ui, w, h, small);
+    if (bb && lx < bb.x1 && lx + lw > bb.x0 && ly < bb.y1 && ly + lh > bb.y0) { ly = Math.round(bb.y1 + 12); if (ly + lh > h - (small ? 200 : 10)) { ui.legendWait = true; ly = -1; } }
+    if (ly >= 0) {
+    ui.legendRect = { x0: lx, y0: ly, x1: lx + lw, y1: ly + lh };
+    const al = Math.min(1, ui.legendT / 1.5);
     ctx.globalAlpha = al; ctx.fillStyle = 'rgba(12,8,12,0.82)'; rr(ctx, lx, ly, lw, lh, 10); ctx.fill(); ctx.strokeStyle = '#4a1820'; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.textAlign = 'left'; ctx.font = `800 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#ff8a8a'; ctx.fillText('SHOOT FOR POINTS', lx + 10, ly + 18);
     const rows = [['crate', 'Crate', '10'], ['gem', 'Gem', '25'], ['core', 'Core', '130'], ['relic', 'Relic (tough)', '800']];
@@ -307,6 +329,7 @@ export function drawHud(ctx, g, V, ui) {
     ctx.textAlign = 'left'; ctx.font = `700 ${small ? 11 : 12}px system-ui,sans-serif`; ctx.fillStyle = '#eee'; ctx.fillText('Gold arrow: the bounty', lx + 42, by2 + 2);
     ctx.fillStyle = '#b9a3a8'; ctx.font = `600 ${small ? 10 : 11}px system-ui,sans-serif`; ctx.fillText('top tank, big bonus if you', lx + 42, by2 + 17); ctx.fillText('destroy it', lx + 42, by2 + 30);
     ctx.globalAlpha = 1;
+    }
   }
   // damage direction: a red arc around your tank pointing at whoever just hit you
   if (ui.dmg && ui.dmg.length && p.alive) {
@@ -375,7 +398,7 @@ export function drawHud(ctx, g, V, ui) {
       ctx.font = '700 11px system-ui'; ctx.fillStyle = '#ffd34d'; ctx.textAlign = 'center'; ctx.fillText('BOUNTY', ax - Math.cos(a) * 40, ay - Math.sin(a) * 30 + 4);
     }
   }
-  // banner
+  // banner (bannerBox below measures the same layout)
   if (ui.banner && ui.banner.life > 0) {
     ctx.globalAlpha = Math.min(1, ui.banner.life * 1.5);
     ctx.font = `900 ${small ? 22 : 30}px system-ui,sans-serif`; ctx.textAlign = 'center';

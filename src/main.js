@@ -451,7 +451,7 @@ function frame(now) {
   if (state === 'play' && g && g.player && g.player.alive && g.zones.some(z => (g.player.x - z.x) ** 2 + (g.player.y - z.y) ** 2 < z.r * z.r)) roundStats.zoneSecs += dt;
   for (const m of ui.marks) m.life -= dt; ui.marks = ui.marks.filter(m => m.life > 0);
   if (ui.banner) ui.banner.life -= dt;
-  if (ui.legendT > 0 && state === 'play') ui.legendT -= dt;
+  if (ui.legendT > 0 && state === 'play' && !ui.legendWait) ui.legendT -= dt;
   // camera
   const p = g.player;
   const kc = ui.killcam && ui.killcam.k && ui.killcam.k.alive ? ui.killcam.k : null;
