@@ -70,5 +70,22 @@ export function loadSave() {
 
 export function writeSave(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ } }
 
+// Keeps a run's best score (and the Daily's log). A run left early counts too, except team rounds, which only count when finished.
+export function recordRun(save, { mode, diff, dailyKey, twist, score, kills, topRank, ended }) {
+  if (!ended && (mode !== 'ffa' || !(score > 0))) return false;
+  const key = dailyKey ? 'daily:' + dailyKey : mode + ':' + diff;
+  const isBest = score > (save.best[key] || 0);
+  if (dailyKey) {
+    if (save.daily.date !== dailyKey) save.daily = { date: dailyKey, best: 0, twist };
+    if (score > save.daily.best) save.daily.best = Math.floor(score);
+    save.best[key] = save.daily.best;
+    let e = save.dailyLog.find(x => x.date === dailyKey);
+    if (!e) { e = { date: dailyKey, twist, best: 0, rank: null, kills: 0, plays: 0 }; save.dailyLog.unshift(e); }
+    e.plays++; if (score >= e.best) { e.best = Math.floor(score); e.kills = kills; } if (e.rank == null || topRank < e.rank) e.rank = topRank;
+    save.dailyLog.sort((a, b) => (a.date < b.date ? 1 : -1)); save.dailyLog.length = Math.min(save.dailyLog.length, 30);
+  } else if (isBest) save.best[key] = Math.floor(score);
+  return isBest;
+}
+
 export function paintById(id) { return PAINTS.find(p => p.id === id) || PAINTS[0]; }
 export function paintUnlocked(save, p) { return !p.ach || !!save.ach[p.ach]; }

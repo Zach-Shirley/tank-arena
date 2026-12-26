@@ -1,6 +1,6 @@
 import { createGame, step, CHASSIS, CHASSIS_IDS, MODES, DIFFS, TIER_NAMES, PICKUPS, TWISTS, TWIST_IDS, MAPS, tankStats, rankOf } from './sim.js';
 import { drawWorld, drawHud, drawTank, fmt, TEAM_COLORS } from './render.js';
-import { loadSave, writeSave, PAINTS, ACHIEVEMENTS, paintById, paintUnlocked } from './meta.js';
+import { loadSave, writeSave, recordRun, PAINTS, ACHIEVEMENTS, paintById, paintUnlocked } from './meta.js';
 import { sfx, unlock, setMuted } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -157,8 +157,8 @@ $('btnAch').onclick = () => { unlock(); sfx.click(); buildAch(); show('ach'); };
 $('btnRec').onclick = () => { unlock(); sfx.click(); buildRecords(); show('rec'); };
 for (const b of document.querySelectorAll('.back')) b.onclick = () => { sfx.click(); buildMenu(); show('menu'); };
 $('btnResume').onclick = () => resume();
-$('btnRestart').onclick = () => startGame(playingDaily);
-$('btnQuit').onclick = () => toMenu();
+$('btnRestart').onclick = () => { leaveRun(); startGame(playingDaily); };
+$('btnQuit').onclick = () => { leaveRun(); toMenu(); };
 $('btnAgain').onclick = () => startGame(playingDaily);
 $('btnEndMenu').onclick = () => toMenu();
 $('btnPause').onclick = () => { if (state === 'play') pause(); else if (state === 'pause') resume(); };
@@ -200,22 +200,17 @@ function pause() { if (state !== 'play') return; state = 'pause'; show('pause');
 function resume() { if (state !== 'pause') return; state = 'play'; show(null); last = performance.now(); }
 function toMenu() { state = 'menu'; $('hudBtns').classList.add('hidden'); buildMenu(); show('menu'); startDemo(); }
 
+function runScore() { return g.mode === 'ffa' ? roundStats.bestScore : g.player.bestScore; }
+function saveBest(ended) { return recordRun(save, { mode: g.mode, diff: g.diff, dailyKey: g.dailyKey, twist: g.twist, score: runScore(), kills: g.player.kills, topRank: roundStats.topRank, ended }); }
+// quitting or restarting from pause still keeps the score reached
+function leaveRun() { if (state === 'pause') { saveBest(false); writeSave(save); } }
+
 function endGame() {
   state = 'end';
   const p = g.player;
   const key = g.dailyKey ? 'daily:' + g.dailyKey : g.mode + ':' + g.diff;
-  const score = g.mode === 'ffa' ? roundStats.bestScore : p.bestScore;
-  const isBest = score > (save.best[key] || 0);
-  if (g.dailyKey) {
-    if (save.daily.date !== g.dailyKey) save.daily = { date: g.dailyKey, best: 0, twist: g.twist };
-    if (score > save.daily.best) save.daily.best = Math.floor(score);
-    save.best[key] = save.daily.best;
-    unlockAch('daily'); if (roundStats.topRank <= 3) unlockAch('dailyTop3');
-    let e = save.dailyLog.find(x => x.date === g.dailyKey);
-    if (!e) { e = { date: g.dailyKey, twist: g.twist, best: 0, rank: null, kills: 0, plays: 0 }; save.dailyLog.unshift(e); }
-    e.plays++; if (score >= e.best) { e.best = Math.floor(score); e.kills = p.kills; } if (e.rank == null || roundStats.topRank < e.rank) e.rank = roundStats.topRank;
-    save.dailyLog.sort((a, b) => (a.date < b.date ? 1 : -1)); save.dailyLog.length = Math.min(save.dailyLog.length, 30);
-  } else if (isBest) save.best[key] = Math.floor(score);
+  const score = runScore(), isBest = saveBest(true);
+  if (g.dailyKey) { unlockAch('daily'); if (roundStats.topRank <= 3) unlockAch('dailyTop3'); }
   let title, sub;
   if (g.mode === 'ffa') {
     title = g.dailyKey ? '★ Daily: destroyed' : 'Destroyed';
@@ -366,6 +361,8 @@ window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => { keys.clear(); mouse.down = false; if (state === 'play') pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pause(); });
 cv.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.seen = true; });
+// moving a real mouse hands aiming back to it after a touch (mouse events that follow a touch aren't pointerType 'mouse')
+cv.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) ui.touchMode = false; });
 cv.addEventListener('mousedown', (e) => { unlock(); mouse.down = true; mouse.x = e.clientX; mouse.y = e.clientY; });
 window.addEventListener('mouseup', () => { mouse.down = false; });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -446,7 +443,7 @@ function frame(now) {
   ui.particles = ui.particles.filter(p => p.life > 0); if (ui.particles.length > 900) ui.particles.splice(0, ui.particles.length - 900);
   for (const f of ui.floaters) { f.y -= 40 * dt; f.life -= dt; } ui.floaters = ui.floaters.filter(f => f.life > 0);
   for (const f of ui.feed) f.life -= dt; ui.feed = ui.feed.filter(f => f.life > 0);
-  if (ui.killcam) { ui.killcam.life -= dt; if (ui.killcam.life <= 0) { ui.killcam = null; if (state === 'play' && g.mode === 'ffa' && g.player && !g.player.alive) endGame(); } }
+  if (ui.killcam && state !== 'pause') { ui.killcam.life -= dt; if (ui.killcam.life <= 0) { ui.killcam = null; if (state === 'play' && g.mode === 'ffa' && g.player && !g.player.alive) endGame(); } }
   if (ui.dmg) { for (const d of ui.dmg) d.life -= dt; ui.dmg = ui.dmg.filter(d => d.life > 0); }
   if (state === 'play' && g && g.player && g.player.alive && g.zones.some(z => (g.player.x - z.x) ** 2 + (g.player.y - z.y) ** 2 < z.r * z.r)) roundStats.zoneSecs += dt;
   for (const m of ui.marks) m.life -= dt; ui.marks = ui.marks.filter(m => m.life > 0);

@@ -17,6 +17,6 @@ A top-down tank shooter against 20–40 bots, in the browser. No server, no acco
 
 Controls: WASD + mouse (click or hold to fire, E auto-fire), or twin-stick touch. Esc pauses, M mutes.
 
-Plain HTML/JS modules, no build step. Headless tools: `node scripts/sim.mjs ffa normal 120 3` (bots-only balance), `node scripts/survive.mjs normal 1 24` (stand-in player survival), `node scripts/fair.mjs zones normal 12` (team fairness sweep).
+Plain HTML/JS modules, no build step. Headless tools: `node scripts/sim.mjs ffa normal 120 3` (bots-only balance), `node scripts/survive.mjs normal 1 24` (stand-in player survival), `node scripts/fair.mjs zones normal 12` (team fairness sweep), `node scripts/best.mjs` (which runs count towards a best).
 
 All rights reserved; source is public to read.
