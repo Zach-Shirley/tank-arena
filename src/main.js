@@ -239,6 +239,11 @@ function showParts() {
     const b = document.createElement('button'), pc = document.createElement('canvas'); b.className = 'part'; pc.width = 128; pc.height = 96;
     b.append(pc); b.insertAdjacentHTML('beforeend', `<span><b>${ui.touchMode ? '' : `<i>${i + 1}</i>`}${PARTS[id].name}</b><small>${PARTS[id].desc}</small></span>`);
     b.onclick = () => pickPart(i); box.append(b);
+    // a tap while the other thumb holds a stick never becomes a click, so take the finger lifting off the card itself
+    b.addEventListener('touchend', (e) => {
+      e.preventDefault(); const t = e.changedTouches[0], r = b.getBoundingClientRect();
+      if (t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom) pickPart(i);
+    }, { passive: false });
     previewTank(pc, p.chassis, p.paint, p.tier, p.team ?? undefined, { ...p.parts, [id]: true });
   });
   placeParts();

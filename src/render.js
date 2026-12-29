@@ -408,7 +408,7 @@ export function drawHud(ctx, g, V, ui) {
   // kill feed
   ctx.textAlign = small ? 'left' : 'left'; ctx.font = '600 12px system-ui,sans-serif';
   const kx = 10, ky = small ? 58 + hdr + mh + 18 + (g.twist ? 16 : 0) : 64;
-  if (!(narrow && ui.cardsY > 0)) ui.feed.slice(-4).forEach((k, i) => { ctx.globalAlpha = Math.min(1, k.life); ctx.fillStyle = k.me ? '#ffe066' : '#ddd'; ctx.fillText(k.text, kx, ky + i * 16); });
+  if (!(narrow && (ui.cardsY > 0 || ui.legendRect))) ui.feed.slice(-4).forEach((k, i) => { ctx.globalAlpha = Math.min(1, k.life); ctx.fillStyle = k.me ? '#ffe066' : '#ddd'; ctx.fillText(k.text, kx, ky + i * 16); });
   ctx.globalAlpha = 1;
   // bounty arrow
   const bt = g.tanks.find(t => t.id === g.bountyId);
