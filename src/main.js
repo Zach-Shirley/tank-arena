@@ -253,7 +253,7 @@ function placeParts() {
   const narrow = V.w < 600, short = V.h < 500, team = g.mode !== 'ffa';
   box.className = narrow ? 'narrow' : short ? 'short' : '';
   box.style.top = (narrow ? 172 + (team ? 48 : 0) : short ? (team ? 54 : 8) : team ? 56 : g.twist ? 34 : 12) + 'px';
-  ui.cardsY = box.getBoundingClientRect().bottom; $('toasts').style.top = ui.cardsY + 10 + 'px'; // medals show below the cards
+  ui.cardsY = box.getBoundingClientRect().bottom; $('toasts').style.top = ui.cardsY + (narrow ? 92 : 10) + 'px'; // medals show below the cards, and on phones below the banner too
 }
 function pickPart(i) { const p = g.player; if (state === 'play' && p && p.offer && fitPart(g, p, p.offer[i])) showParts(); }
 

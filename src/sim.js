@@ -90,7 +90,7 @@ export const PARTS = {
   scope:  { name: 'Long barrel',  desc: 'Shoot farther and see farther.' },
 };
 export const PART_IDS = Object.keys(PARTS);
-export function partsOwed(t) { let n = 0; for (const s of PART_AT) if (t.score >= s) n++; return n - t.nParts; }
+export function partsOwed(t) { let n = 0; for (const s of PART_AT) if (t.score >= s) n++; if (t.bot) n--; return n - t.nParts; } // bots get each part one step later than you do
 function offerParts(g, t) {
   const rng = t.isPlayer ? g.offerRng : g.partRng; // the player's offers have their own stream, so everyone gets the same ones in a Daily
   const free = PART_IDS.filter(id => !t.parts[id]), out = [];
