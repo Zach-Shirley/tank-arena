@@ -1,5 +1,5 @@
 // Canvas renderer for Tank Arena.io
-import { CHASSIS, SHAPES, PICKUPS, TIERS, TIER_NAMES, TWISTS, tankStats, leaderboard, rankOf } from './sim.js';
+import { CHASSIS, SHAPES, PICKUPS, TIERS, TIER_NAMES, TWISTS, tankStats, leaderboard, rankOf, dronePos } from './sim.js';
 import { paintById } from './meta.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -39,6 +39,10 @@ export function drawTank(ctx, g, t, time, opts = {}) {
   ctx.beginPath();
   for (let x = -L / 2 + tread; x < L / 2; x += r * 0.4) { ctx.moveTo(x, -Wd / 2 + 2); ctx.lineTo(x, -Wd / 2 + tw - 2); ctx.moveTo(x, Wd / 2 - tw + 2); ctx.lineTo(x, Wd / 2 - 2); }
   ctx.stroke();
+  // parts bolted to the hull
+  const P = t.parts || {};
+  if (P.turbo) { ctx.fillStyle = '#55505c'; for (const y of [-r * 0.36, r * 0.16]) { rr(ctx, -L / 2 - r * 0.26, y, r * 0.5, r * 0.22, r * 0.06); ctx.fill(); } ctx.fillStyle = 'rgba(255,150,60,0.75)'; for (const y of [-r * 0.25, r * 0.27]) { ctx.beginPath(); ctx.moveTo(-L / 2 - r * 0.26, y - r * 0.1); ctx.lineTo(-L / 2 - r * (0.6 + 0.12 * Math.sin(time * 30 + y)), y); ctx.lineTo(-L / 2 - r * 0.26, y + r * 0.1); ctx.fill(); } }
+  if (P.blade) { ctx.fillStyle = '#c9a227'; ctx.strokeStyle = '#2a2025'; ctx.lineWidth = Math.max(1, r * 0.06); ctx.beginPath(); ctx.moveTo(L / 2 - r * 0.02, -Wd * 0.56); ctx.lineTo(L / 2 + r * 0.34, -Wd * 0.62); ctx.lineTo(L / 2 + r * 0.2, 0); ctx.lineTo(L / 2 + r * 0.34, Wd * 0.62); ctx.lineTo(L / 2 - r * 0.02, Wd * 0.56); ctx.closePath(); ctx.fill(); ctx.stroke(); }
   // body
   const bw = L * 0.84, bh = Wd - tw * 1.1;
   ctx.fillStyle = col.dark; rr(ctx, -bw / 2, -bh / 2, bw, bh, r * 0.22); ctx.fill();
@@ -52,9 +56,12 @@ export function drawTank(ctx, g, t, time, opts = {}) {
   ctx.save(); ctx.rotate(t.aim);
   const recoil = t.recoilT > 0 ? t.recoilT * 40 : 0;
   const twin = t.tier >= 3;
+  if (P.side) { ctx.fillStyle = col.turretDark; rr(ctx, -r * 0.13, -r * 1.02, r * 0.26, r * 2.04, r * 0.06); ctx.fill(); ctx.fillStyle = '#ffb347'; ctx.fillRect(-r * 0.13, -r * 1.02, r * 0.26, r * 0.12); ctx.fillRect(-r * 0.13, r * 0.9, r * 0.26, r * 0.12); }
+  if (P.tail) { ctx.fillStyle = col.turretDark; rr(ctx, -r * 1.12, -r * 0.16, r * 0.7, r * 0.32, r * 0.06); ctx.fill(); ctx.fillStyle = '#ffb347'; ctx.fillRect(-r * 1.12, -r * 0.16, r * 0.12, r * 0.32); }
   let bl = r * 1.35, bwid = r * 0.36;
   if (c.id === 'lancer') { bl = r * 1.75; bwid = r * 0.26; } else if (c.id === 'bulwark') { bl = r * 1.2; bwid = r * 0.52; } else if (c.id === 'scout') { bl = r * 1.2; bwid = r * 0.26; }
-  const tip = t.fx.ricochet > 0 ? '#c38bff' : t.fx.pierce > 0 ? '#ff6fd8' : t.fx.spread > 0 ? '#ffb347' : null;
+  if (P.scope) bl *= 1.28;
+  const tip = t.fx.ricochet > 0 ? '#c38bff' : t.fx.pierce > 0 ? '#ff6fd8' : t.fx.spread > 0 ? '#ffb347' : P.blast ? '#ff5a2a' : null;
   const barrels = twin ? [-r * 0.32, r * 0.32] : [0];
   for (const off of barrels) {
     const rec = twin ? (((t.barrel ? 1 : -1) * off > 0) ? recoil : 0) : recoil;
@@ -67,7 +74,10 @@ export function drawTank(ctx, g, t, time, opts = {}) {
   ctx.fillStyle = col.turretDark; ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = col.turret; ctx.beginPath(); ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = col.turretDark; ctx.beginPath(); ctx.arc(-r * 0.12, 0, r * 0.14, 0, Math.PI * 2); ctx.fill();
+  if (P.welder) { ctx.fillStyle = '#5fe08a'; ctx.fillRect(-r * 0.26, -r * 0.075, r * 0.52, r * 0.15); ctx.fillRect(-r * 0.075, -r * 0.26, r * 0.15, r * 0.52); }
   ctx.restore();
+  if (P.magnet) { ctx.save(); ctx.rotate(t.hull); ctx.lineCap = 'butt'; ctx.lineWidth = r * 0.2; ctx.strokeStyle = '#e0362e'; ctx.beginPath(); ctx.arc(-r * 0.72, -r * 0.42, r * 0.24, Math.PI / 2, Math.PI * 1.5); ctx.stroke(); ctx.fillStyle = '#eee'; ctx.fillRect(-r * 0.72, -r * 0.76, r * 0.14, r * 0.2); ctx.fillRect(-r * 0.72, -r * 0.28, r * 0.14, r * 0.2); ctx.restore(); }
+  if (P.drone) { const [dx, dy] = opts.preview ? [r * 1.05, -r * 1.15] : dronePos({ id: t.id, r, x: 0, y: 0 }, g.time); const q = opts.preview ? r * 0.34 : 9; ctx.save(); ctx.translate(dx, dy); ctx.rotate(t.droneAim || 0); ctx.fillStyle = col.turretDark; ctx.fillRect(0, -q * 0.25, q * 1.5, q * 0.5); ctx.fillStyle = col.body; ctx.strokeStyle = col.dark; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, q, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#6fd3ff'; ctx.beginPath(); ctx.arc(0, 0, q * 0.4, 0, 7); ctx.fill(); ctx.restore(); }
   // shield
   if (t.fx.shield > 0) {
     const a = 0.25 + 0.15 * Math.sin(time * 6);
@@ -236,10 +246,12 @@ function bannerLines(ctx, sub, w, small, h) {
 }
 function bannerBox(ctx, ui, w, h, small) {
   if (!ui.banner || ui.banner.life <= 0) return null;
-  ctx.font = `900 ${small ? 22 : 30}px system-ui,sans-serif`; let tw = ctx.measureText(ui.banner.text).width, y1 = h * 0.3 + 8;
-  if (ui.banner.sub) { const L = bannerLines(ctx, ui.banner.sub, w, small, h); for (const ln of L) tw = Math.max(tw, ctx.measureText(ln).width); y1 = h * 0.3 + 26 + (L.length - 1) * (small ? 17 : 19) + 8; }
-  return { x0: w / 2 - tw / 2 - 8, x1: w / 2 + tw / 2 + 8, y0: h * 0.3 - (small ? 26 : 34), y1 };
+  ctx.font = `900 ${small ? 22 : 30}px system-ui,sans-serif`; let tw = ctx.measureText(ui.banner.text).width, y0 = bannerY(ui, h), y1 = y0 + 8;
+  if (ui.banner.sub) { const L = bannerLines(ctx, ui.banner.sub, w, small, h); for (const ln of L) tw = Math.max(tw, ctx.measureText(ln).width); y1 = y0 + 26 + (L.length - 1) * (small ? 17 : 19) + 8; }
+  return { x0: w / 2 - tw / 2 - 8, x1: w / 2 + tw / 2 + 8, y0: y0 - (small ? 26 : 34), y1 };
 }
+// the part cards push the banner down when they are showing
+function bannerY(ui, h) { return Math.max(h * 0.3, ui.cardsY ? ui.cardsY + 36 : 0); }
 function fmt(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : Math.floor(n).toLocaleString(); }
 export { fmt };
 
@@ -314,9 +326,9 @@ export function drawHud(ctx, g, V, ui) {
       if (k.alive) { const kx = (k.x - V.camX) * V.zoom + w / 2, ky = (k.y - V.camY) * V.zoom + h / 2 - k.r * V.zoom - 34; ctx.fillStyle = '#ff5d5d'; ctx.beginPath(); ctx.moveTo(kx - 10, ky - 12); ctx.lineTo(kx + 10, ky - 12); ctx.lineTo(kx, ky); ctx.closePath(); ctx.fill(); } }
   }
   // first-run legend: what the shapes are worth and what the gold arrow means
-  ui.legendWait = false; ui.legendRect = null;
+  ui.legendWait = small && ui.cardsY > 0; ui.legendRect = null; // on phones the part cards take its place
   { const b0 = bannerBox(ctx, ui, w, h, small); ui.bbRect = b0 ? [b0.x0, b0.y0, b0.x1, b0.y1] : null; }
-  if (ui.legendT > 0 && p.alive) {
+  if (ui.legendT > 0 && p.alive && !ui.legendWait) {
     // short screens (sideways phones): a compact card under the leaderboard, same width, so the banner (which wraps clear of that column) never meets it
     const top = short ? 28 : 40, rowH = short ? 19 : small ? 26 : 29;
     const lw = short ? 150 : small ? 168 : 200, lh = top + 4 * rowH + (short ? 22 : 38), lx = short ? w - lw - 10 : 10;
@@ -396,7 +408,7 @@ export function drawHud(ctx, g, V, ui) {
   // kill feed
   ctx.textAlign = small ? 'left' : 'left'; ctx.font = '600 12px system-ui,sans-serif';
   const kx = 10, ky = small ? 58 + hdr + mh + 18 + (g.twist ? 16 : 0) : 64;
-  ui.feed.slice(-4).forEach((k, i) => { ctx.globalAlpha = Math.min(1, k.life); ctx.fillStyle = k.me ? '#ffe066' : '#ddd'; ctx.fillText(k.text, kx, ky + i * 16); });
+  if (!(narrow && ui.cardsY > 0)) ui.feed.slice(-4).forEach((k, i) => { ctx.globalAlpha = Math.min(1, k.life); ctx.fillStyle = k.me ? '#ffe066' : '#ddd'; ctx.fillText(k.text, kx, ky + i * 16); });
   ctx.globalAlpha = 1;
   // bounty arrow
   const bt = g.tanks.find(t => t.id === g.bountyId);
@@ -413,10 +425,10 @@ export function drawHud(ctx, g, V, ui) {
   if (ui.banner && ui.banner.life > 0) {
     ctx.globalAlpha = Math.min(1, ui.banner.life * 1.5);
     ctx.font = `900 ${small ? 22 : 30}px system-ui,sans-serif`; ctx.textAlign = 'center';
-    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(ui.banner.text, w / 2, h * 0.3); ctx.fillStyle = ui.banner.c || '#ffe066'; ctx.fillText(ui.banner.text, w / 2, h * 0.3);
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; const by0 = bannerY(ui, h); ctx.strokeText(ui.banner.text, w / 2, by0); ctx.fillStyle = ui.banner.c || '#ffe066'; ctx.fillText(ui.banner.text, w / 2, by0);
     if (ui.banner.sub) {
       const lines = bannerLines(ctx, ui.banner.sub, w, small, h); ctx.lineWidth = 4;
-      lines.forEach((ln, i) => { const y = h * 0.3 + 26 + i * (small ? 17 : 19); ctx.strokeText(ln, w / 2, y); ctx.fillStyle = '#eee'; ctx.fillText(ln, w / 2, y); });
+      lines.forEach((ln, i) => { const y = bannerY(ui, h) + 26 + i * (small ? 17 : 19); ctx.strokeText(ln, w / 2, y); ctx.fillStyle = '#eee'; ctx.fillText(ln, w / 2, y); });
     }
     ctx.globalAlpha = 1;
   }

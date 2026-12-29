@@ -76,16 +76,63 @@ export const MAPS = {
 export const MAP_IDS = Object.keys(MAPS);
 const NO_MODS = {};
 
+// Parts: at each of these scores a tank bolts on one of three parts it does not have yet. Bots fit theirs too, at random.
+export const PART_AT = [60, 250, 700, 1500, 3500, 7500, 15000];
+export const PARTS = {
+  side:   { name: 'Side guns',    desc: 'Two small guns fire left and right with every shot.' },
+  tail:   { name: 'Tail gun',     desc: 'Every shot also fires one behind you.' },
+  drone:  { name: 'Guard drone',  desc: 'Circles you and shoots whatever is near.' },
+  blast:  { name: 'Blast shells', desc: 'Your shells burst and hurt everything close by.' },
+  blade:  { name: 'Dozer blade',  desc: 'Drive into tanks and crates to smash them.' },
+  magnet: { name: 'Scrap magnet', desc: 'Pulls in salvage and pickups. Salvage repairs you.' },
+  welder: { name: 'Welder',       desc: 'Repairs start sooner and run faster.' },
+  turbo:  { name: 'Turbo',        desc: 'Faster, and firing no longer slows you.' },
+  scope:  { name: 'Long barrel',  desc: 'Shoot farther and see farther.' },
+};
+export const PART_IDS = Object.keys(PARTS);
+export function partsOwed(t) { let n = 0; for (const s of PART_AT) if (t.score >= s) n++; return n - t.nParts; }
+function offerParts(g, t) {
+  const rng = t.isPlayer ? g.offerRng : g.partRng; // the player's offers have their own stream, so everyone gets the same ones in a Daily
+  const free = PART_IDS.filter(id => !t.parts[id]), out = [];
+  while (out.length < 3 && free.length) out.push(free.splice((rng() * free.length) | 0, 1)[0]);
+  return out;
+}
+export function fitPart(g, t, id) {
+  if (!t.alive || !t.offer || !t.offer.includes(id)) return false;
+  t.parts[id] = true; t.nParts++; t.offer = null;
+  g.events.push({ type: 'part', t, id });
+  return true;
+}
+function stepParts(g, t, st, dt) {
+  if (!t.offer && partsOwed(t) > 0) { t.offer = offerParts(g, t); if (t.isPlayer) g.events.push({ type: 'offer', t }); }
+  if (t.offer && t.bot) { const pick = t.offer[(g.partRng() * t.offer.length) | 0]; fitPart(g, t, pick); }
+  if (t.bladeT > 0) t.bladeT -= dt;
+  if (t.parts.drone) stepDrone(g, t, st, dt);
+}
+export function dronePos(t, time) { const a = time * 1.7 + (t.id || 0), R = t.r * 1.5 + 26; return [t.x + Math.cos(a) * R, t.y + Math.sin(a) * R]; }
+function stepDrone(g, t, st, dt) {
+  t.droneT = (t.droneT || 0) - dt; if (t.droneT > 0) return;
+  t.droneT = 0.7;
+  const [x, y] = dronePos(t, g.time);
+  let best = null, bd = 380;
+  for (const e of g.tanks) if (e.alive && e.grace <= 0 && isEnemy(g, t, e)) { const d = Math.hypot(e.x - x, e.y - y) - e.r; if (d < bd && los(g, x, y, e.x, e.y)) { bd = d; best = e; } }
+  if (!best) { bd = 260; for (const s of g.shapes) { if (Math.abs(s.x - x) > 300 || Math.abs(s.y - y) > 300) continue; const d = Math.hypot(s.x - x, s.y - y) - s.r; if (d < bd && los(g, x, y, s.x, s.y)) { bd = d; best = s; } } }
+  if (!best) return;
+  const a = Math.atan2(best.y - y, best.x - x); t.droneAim = a;
+  g.bullets.push({ x, y, vx: Math.cos(a) * 620, vy: Math.sin(a) * 620, r: 4.5, dmg: 6 * (1 + 0.1 * t.tier) * (g.mods.dmg || 1), owner: t, life: 0.75, ric: hasRic(t), pierce: 0, hit: null, bounces: 0, bounced: false, chassis: t.chassis, small: true });
+}
+
 export function tankStats(t) {
   const c = CHASSIS[t.chassis], tier = t.tier, M = t.mods || NO_MODS;
   const adapt = M !== NO_MODS && c.id === 'striker'; // the all-rounder adapts on daily twist days: a little tougher and quicker to reload
+  const P = t.parts || NO_MODS;
   const bwCut = t.bwCut && c.id === 'bulwark' ? 0.88 : 1; // Canyons on Pickup Storm / Bank Holiday days: Bulwark ran away (K/D 1.3-1.4)
   return {
-    speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1) * (t.fireSlowT > 0 ? 0.82 : 1) * (M.speed || 1),
+    speed: c.speed * (1 - 0.045 * tier) * (t.fx.speed > 0 ? 1.4 : 1) * (P.turbo ? 1.1 : t.fireSlowT > 0 ? 0.82 : 1) * (M.speed || 1),
     maxHp: c.hp * (1 + 0.24 * tier) * (adapt ? 1.1 : 1) * bwCut,
     reload: c.reload * (tier >= 3 ? 0.8 : 1) * (M.reload || 1) * (adapt ? 0.92 : 1),
     dmg: c.dmg * (1 + 0.1 * tier) * 0.8 * (M.dmg || 1),
-    bs: c.bs, br: c.br * (1 + 0.08 * tier), life: c.life, recoil: c.recoil,
+    bs: c.bs * (P.scope ? 1.18 : 1), br: c.br * (1 + 0.08 * tier), life: c.life * (P.scope ? 1.15 : 1), recoil: c.recoil,
     r: 24 + 3.6 * tier,
   };
 }
@@ -107,6 +154,7 @@ export function createGame(opts = {}) {
     grid: null, botCount: opts.bots ?? D.bots, noPlayer: !!opts.noPlayer,
     twist: opts.twist || null, mods: opts.twist ? TWISTS[opts.twist] : NO_MODS,
     map: MAPS[opts.map] ? opts.map : 'field', keep: null,
+    partRng: rngFrom((seed ^ 0x2f6e2b1) >>> 0), offerRng: rngFrom((seed ^ 0x71c9a55) >>> 0),
   };
   if (g.map === 'fortress') makeFortress(g); else if (g.map === 'canyons') makeCanyons(g); else makeBlocks(g);
   if (mode === 'zones') {
@@ -280,6 +328,7 @@ export function addTank(g, o) {
     x: 0, y: 0, vx: 0, vy: 0, hull: 0, aim: 0, r: 24, hp: 1, score: 0, tier: 0,
     reloadT: 0, barrel: 0, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0, pierce: 0 }, shieldHp: 0,
     kills: 0, lifeKills: 0, alive: true, respawnT: 0, grace: 3, lastHitT: 99, lastHitBy: null,
+    parts: {}, nParts: 0, offer: null, bladeT: 0, droneT: 0, droneAim: 0,
     born: g.time, deaths: 0, recoilT: 0, bestScore: 0,
     // bot
     bot: o.isPlayer ? null : { skill: SKILLS[o.skill ?? 1], mode: 'farm', thinkT: 0, aimErr: 0, strafe: 1, strafeT: 0, dodgeT: 0, dodgeX: 0, dodgeY: 0, goal: null, target: null, threat: null, wanderX: 0, wanderY: 0, aggr: 0, stuckT: 0, lx: 0, ly: 0, seen: {}, seenAt: {}, ignore: {}, chaseT0: 0, cover: null, bank: null },
@@ -372,7 +421,7 @@ function respawn(g, t) {
   t.alive = true; t.grace = 3; t.lifeKills = 0; t.born = g.time;
   t.fx = { spread: 0, shield: 0, ricochet: 0, speed: 0, pierce: 0 }; t.shieldHp = 0;
   if (t.bot) {
-    if (g.mode === 'ffa') { const old = t.name; t.name = pickName(g) || old; t.chassis = CHASSIS_IDS[(g.rng() * 4) | 0]; setScore(t, (g.mods.startScore || 0) + Math.floor(g.rng() * g.rng() * 700)); }
+    if (g.mode === 'ffa') { const old = t.name; t.name = pickName(g) || old; t.chassis = CHASSIS_IDS[(g.rng() * 4) | 0]; t.parts = {}; t.nParts = 0; t.offer = null; setScore(t, (g.mods.startScore || 0) + Math.floor(g.rng() * g.rng() * 700)); }
     else setScore(t, Math.floor(t.score * 0.5));
     t.bot.mode = 'farm'; t.bot.target = t.bot.threat = null;
   } else setScore(t, Math.max(g.mods.startScore || 0, Math.floor(t.score * 0.5)));
@@ -406,7 +455,8 @@ function tickTank(g, t, dt) {
   t.x = clamp(t.x, t.r, g.W - t.r); t.y = clamp(t.y, t.r, g.H - t.r);
   for (const b of g.blocks) pushOutRect(t, b);
   // regen
-  if (t.lastHitT > 5 && t.hp < st.maxHp) t.hp = Math.min(st.maxHp, t.hp + st.maxHp * 0.045 * dt);
+  if (t.lastHitT > (t.parts.welder ? 2 : 5) && t.hp < st.maxHp) t.hp = Math.min(st.maxHp, t.hp + st.maxHp * (t.parts.welder ? 0.08 : 0.045) * dt);
+  stepParts(g, t, st, dt);
   if (t.hp > st.maxHp) t.hp = st.maxHp;
   t.r += (st.r - t.r) * Math.min(1, dt * 4);
   if (t.score > t.bestScore) t.bestScore = t.score;
@@ -441,6 +491,10 @@ function tryFire(g, t, st) {
     const bx = t.x + ca * (t.r + 14) - sa * off, by = t.y + sa * (t.r + 14) + ca * off;
     g.bullets.push({ x: bx, y: by, vx: Math.cos(a) * st.bs + t.vx * 0.3, vy: Math.sin(a) * st.bs + t.vy * 0.3, r: st.br, dmg: st.dmg * (s ? 0.7 : 1), owner: t, life: st.life, ric: hasRic(t), pierce: t.fx.pierce > 0 ? 2 : 0, hit: null, bounces: 0, bounced: false, chassis: t.chassis });
   }
+  // parts that fire along with the main gun
+  const extra = (a, k) => { const c = Math.cos(a), s = Math.sin(a); g.bullets.push({ x: t.x + c * (t.r + 8), y: t.y + s * (t.r + 8), vx: c * st.bs * 0.9 + t.vx * 0.3, vy: s * st.bs * 0.9 + t.vy * 0.3, r: st.br * 0.75, dmg: st.dmg * k, owner: t, life: st.life * 0.6, ric: hasRic(t), pierce: 0, hit: null, bounces: 0, bounced: false, chassis: t.chassis, small: true }); };
+  if (t.parts.side) { extra(t.aim + Math.PI / 2, 0.45); extra(t.aim - Math.PI / 2, 0.45); }
+  if (t.parts.tail) extra(t.aim + Math.PI, 0.7);
   t.vx -= ca * st.recoil; t.vy -= sa * st.recoil; t.recoilT = 0.1; t.fireSlowT = 0.3;
   g.events.push({ type: 'fire', t });
   return true;
@@ -458,10 +512,19 @@ function collideTanks(g) {
       const d = Math.sqrt(d2), ov = rr - d, ma = a.r * a.r, mb = b.r * b.r, tot = ma + mb;
       const nx = dx / d, ny = dy / d;
       a.x -= nx * ov * mb / tot; a.y -= ny * ov * mb / tot; b.x += nx * ov * ma / tot; b.y += ny * ov * ma / tot;
+      if (a.parts.blade) ram(g, a, b); if (b.parts.blade) ram(g, b, a);
     }
   }
 }
 
+function ram(g, a, b) { if (a.bladeT > 0 || !a.alive || !b.alive || !isEnemy(g, a, b)) return; a.bladeT = 0.4; damageTank(g, b, 14 * (1 + 0.1 * a.tier), a); }
+// Blast shells: everything near the hit takes a share of it
+const BLAST_R = 95;
+function blast(g, b, first) {
+  g.events.push({ type: 'blast', x: b.x, y: b.y });
+  for (const t of g.tanks) if (t !== first && t.alive && isEnemy(g, b.owner, t) && Math.hypot(t.x - b.x, t.y - b.y) < BLAST_R + t.r) damageTank(g, t, b.dmg * 0.4, b.owner);
+  for (const s of g.shapes.filter(s => s !== first && Math.abs(s.x - b.x) < BLAST_R + s.r && Math.abs(s.y - b.y) < BLAST_R + s.r)) damageShape(g, s, b.dmg * 0.4, b.owner);
+}
 function stepBullets(g, dt) {
   const out = [];
   for (const b of g.bullets) {
@@ -495,6 +558,7 @@ function stepBullets(g, dt) {
         if (e.kind) { damageShape(g, e, b.dmg, b.owner); }
         else if (e.alive && isEnemy(g, b.owner, e)) { damageTank(g, e, b.dmg, b.owner, b); }
         else continue;
+        if (b.owner.parts.blast && !b.small) blast(g, b, e);
         if (b.pierce > 0) { b.pierce--; (b.hit || (b.hit = [])).push(e); } else dead = true;
         break;
       }
@@ -552,6 +616,7 @@ function addScore(g, t, v) {
 }
 
 function damageShape(g, s, dmg, src) {
+  if (s.hp <= 0) return; // already broken by another shell this tick
   s.hp -= dmg; s.hitT = 0.12;
   if (s.hp <= 0) {
     const S = SHAPES[s.kind];
@@ -587,6 +652,7 @@ function stepShapes(g, dt) {
       const heavy = s.kind === 'relic' ? 0.85 : 0.35;
       s.x += nx * ov * (1 - heavy); s.y += ny * ov * (1 - heavy); t.x -= nx * ov * heavy; t.y -= ny * ov * heavy;
       s.vx += nx * 40; s.vy += ny * 40;
+      if (t.parts.blade && t.bladeT <= 0) { t.bladeT = 0.35; damageShape(g, s, 20 * (1 + 0.1 * t.tier), t); }
     }
   }
   if (g.relicT != null) { g.relicT -= dt; if (g.relicT <= 0) { g.relicT = null; spawnShape(g, 'relic'); } }
@@ -609,6 +675,7 @@ function stepPickups(g, dt) {
     for (const t of g.tanks) {
       if (!t.alive) continue;
       const rr = t.r + p.r;
+      if (t.parts.magnet) { const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy); if (d < t.r + 260 && d > 1) { p.x += dx / d * 170 * dt; p.y += dy / d * 170 * dt; } }
       if ((t.x - p.x) ** 2 + (t.y - p.y) ** 2 < rr * rr) { applyPickup(g, t, p.kind); g.pickups.splice(i, 1); break; }
     }
   }
@@ -630,9 +697,9 @@ function stepSalvage(g, dt) {
     if (s.life > 24.6) continue; // brief scatter before it can be taken
     for (const t of g.tanks) {
       if (!t.alive) continue;
-      const dx = t.x - s.x, dy = t.y - s.y, d2 = dx * dx + dy * dy, mag = t.r + 70;
+      const dx = t.x - s.x, dy = t.y - s.y, d2 = dx * dx + dy * dy, mag = t.r + (t.parts.magnet ? 300 : 70);
       if (d2 < mag * mag) { const d = Math.sqrt(d2) || 1; s.x += dx / d * 260 * dt; s.y += dy / d * 260 * dt; }
-      if (d2 < (t.r + s.r) ** 2) { addScore(g, t, s.v); g.events.push({ type: 'salvage', t, v: s.v, x: s.x, y: s.y }); g.salvage.splice(i, 1); break; }
+      if (d2 < (t.r + s.r) ** 2) { addScore(g, t, s.v); if (t.parts.magnet) { const mh = tankStats(t).maxHp; t.hp = Math.min(mh, t.hp + mh * 0.05); } g.events.push({ type: 'salvage', t, v: s.v, x: s.x, y: s.y }); g.salvage.splice(i, 1); break; }
     }
   }
 }
@@ -673,7 +740,7 @@ function stepModes(g, dt) {
 }
 
 // ---------- bots ----------
-function power(t) { const st = tankStats(t); const c = CHASSIS[t.chassis]; return (t.hp + (t.fx.shield > 0 ? t.shieldHp : 0)) * (st.dmg / st.reload) * (t.fx.spread > 0 ? 1.6 : 1) * (t.fx.pierce > 0 ? 1.2 : 1) + 0 * c.hp; }
+function power(t) { const st = tankStats(t); const c = CHASSIS[t.chassis]; return (t.hp + (t.fx.shield > 0 ? t.shieldHp : 0)) * (st.dmg / st.reload) * (t.fx.spread > 0 ? 1.6 : 1) * (t.fx.pierce > 0 ? 1.2 : 1) * (1 + 0.06 * (t.nParts || 0)) + 0 * c.hp; }
 
 function botThink(g, t, dt) {
   const B = t.bot, S = B.skill, st = tankStats(t), c = CHASSIS[t.chassis];

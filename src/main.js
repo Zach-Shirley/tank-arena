@@ -1,4 +1,4 @@
-import { createGame, step, CHASSIS, CHASSIS_IDS, MODES, DIFFS, TIER_NAMES, PICKUPS, TWISTS, TWIST_IDS, MAPS, tankStats, rankOf } from './sim.js';
+import { createGame, step, CHASSIS, CHASSIS_IDS, MODES, DIFFS, TIER_NAMES, PICKUPS, TWISTS, TWIST_IDS, MAPS, PARTS, PART_IDS, fitPart, partsOwed, tankStats, rankOf } from './sim.js';
 import { drawWorld, drawHud, drawTank, fmt, TEAM_COLORS } from './render.js';
 import { loadSave, writeSave, recordRun, PAINTS, ACHIEVEMENTS, paintById, paintUnlocked } from './meta.js';
 import { sfx, unlock, setMuted } from './audio.js';
@@ -23,12 +23,12 @@ function resize() {
   V.w = window.innerWidth; V.h = window.innerHeight;
   cv.width = Math.round(V.w * V.dpr); cv.height = Math.round(V.h * V.dpr);
 }
-window.addEventListener('resize', resize); resize();
+window.addEventListener('resize', () => { resize(); placeParts(); }); resize();
 
 function targetZoom() {
   const p = g && g.player;
   const tier = p ? p.tier : 1;
-  const lancer = p && p.chassis === 'lancer' ? 1.12 : 1;
+  const lancer = (p && p.chassis === 'lancer' ? 1.12 : 1) * (p && p.parts.scope ? 1.12 : 1);
   const m = Math.min(V.w, V.h);
   const base = m < 600 ? m / ((690 + tier * 40) * lancer) : Math.sqrt(V.w * V.h) / ((1000 + tier * 60) * lancer);
   return Math.max(0.32, Math.min(1.2, base));
@@ -88,10 +88,10 @@ function buildMenu() {
   $('bestLine').textContent = best ? `Best here: ${fmt(best)}` + (save.mode !== 'ffa' && save.best['wins:' + save.mode] ? ` · ${save.best['wins:' + save.mode]} wins` : '') : '';
 }
 
-function previewTank(pc, chassis, paint, tier, team) {
+function previewTank(pc, chassis, paint, tier, team, parts) {
   const c2 = pc.getContext('2d'); c2.clearRect(0, 0, pc.width, pc.height);
   const fake = { mode: team != null ? 'teams' : 'ffa' };
-  const t = { x: pc.width * 0.42, y: pc.height / 2, r: Math.min(pc.width, pc.height) * 0.26, chassis, tier, hull: 0, aim: -0.35, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0, pierce: 0 }, vx: 0, vy: 0, isPlayer: true, paint, team: team ?? null, grace: 0, recoilT: 0, barrel: 0, odo: 0 };
+  const t = { parts, x: pc.width * (parts ? 0.48 : 0.42), y: pc.height * (parts ? 0.54 : 0.5), r: Math.min(pc.width, pc.height) * (parts ? 0.32 : 0.26), chassis, tier, hull: 0, aim: -0.35, fx: { spread: 0, shield: 0, ricochet: 0, speed: 0, pierce: 0 }, vx: 0, vy: 0, isPlayer: true, paint, team: team ?? null, grace: 0, recoilT: 0, barrel: 0, odo: 0 };
   drawTank(c2, fake, t, 0, { preview: true });
 }
 
@@ -184,7 +184,7 @@ function startGame(daily = false, twistOverride = null) {
   ui.particles.length = 0; ui.floaters.length = 0; ui.feed.length = 0; ui.marks.length = 0; ui.banner = null;
   V.camX = g.player.x; V.camY = g.player.y; V.zoom = targetZoom();
   roundStats = { kills: 0, start: 0, topRank: 99, salvage: 0, shapes: 0, pickups: 0, bestScore: 0, killedBy: null, captures: 0, lifeStart: 0, zoneSecs: 0 };
-  ui.dmg = []; ui.killcam = null;
+  ui.dmg = []; ui.killcam = null; showParts();
   ui.legendT = save.seenLegend ? 0 : 14; if (!save.seenLegend) { save.seenLegend = true; writeSave(save); }
   save.stats.games++; writeSave(save);
   state = 'play'; show(null); $('hudBtns').classList.remove('hidden');
@@ -192,13 +192,13 @@ function startGame(daily = false, twistOverride = null) {
   if (daily) banner('★ ' + TWISTS[g.twist].name, TWISTS[g.twist].desc, '#ffcf70', 4); else
   if (g.mode !== 'ffa') banner(MODES[g.mode].name + (g.map !== 'field' ? ' · ' + MAPS[g.map].name : '') + ' · You are Blue', g.mode === 'zones' ? 'Stand inside the three circles to capture them. Zones you hold score for Blue.' + (g.contest ? ' A zone with enemies inside stops scoring.' : '') : `First team to ${g.target} kills wins. Stick with your blue teammates.`, '#7fb0ff', 5); else
   banner(MODES[g.mode].name + (g.map !== 'field' ? ' · ' + MAPS[g.map].name : ''), save.seenHelp ? 'You join a running arena: the bots already have points. Shoot crates and gems to catch up.' : help, '#ff8a6f', save.seenHelp ? 4 : 6);
-  if (!save.seenHelp) { save.seenHelp = true; writeSave(save); setTimeout(() => { if (state === 'play') banner('Grow by score', 'Heavier hulls come automatically. Firing slows you a little, so stop shooting to escape.', '#ffe066', 5); }, 6500); setTimeout(() => { if (state === 'play' && g.mode === 'ffa') banner('A running arena', 'The bots have been playing a while, so they already have points. Shoot crates, gems and tanks to climb.', '#ff8a6f', 5); }, 12000); }
+  if (!save.seenHelp) { save.seenHelp = true; writeSave(save); setTimeout(() => { if (state === 'play') banner('Grow by score', 'Points earn you new parts and heavier hulls. Firing slows you a little, so stop shooting to escape.', '#ffe066', 5); }, 6500); setTimeout(() => { if (state === 'play' && g.mode === 'ffa') banner('A running arena', 'The bots have been playing a while, so they already have points. Shoot crates, gems and tanks to climb.', '#ff8a6f', 5); }, 12000); }
   ui.showStickHint = true;
 }
 
-function pause() { if (state !== 'play') return; state = 'pause'; show('pause'); }
-function resume() { if (state !== 'pause') return; state = 'play'; show(null); last = performance.now(); }
-function toMenu() { state = 'menu'; $('hudBtns').classList.add('hidden'); buildMenu(); show('menu'); startDemo(); }
+function pause() { if (state !== 'play') return; state = 'pause'; const on = g.player ? PART_IDS.filter(id => g.player.parts[id]) : []; $('fitted').textContent = on.length ? 'Parts: ' + on.map(id => PARTS[id].name).join(', ') : ''; show('pause'); showParts(); }
+function resume() { if (state !== 'pause') return; state = 'play'; show(null); last = performance.now(); showParts(); }
+function toMenu() { state = 'menu'; showParts(); $('hudBtns').classList.add('hidden'); buildMenu(); show('menu'); startDemo(); }
 
 function runScore() { return g.mode === 'ffa' ? roundStats.bestScore : g.player.bestScore; }
 function saveBest(ended) { return recordRun(save, { mode: g.mode, diff: g.diff, dailyKey: g.dailyKey, twist: g.twist, score: runScore(), kills: g.player.kills, topRank: roundStats.topRank, ended }); }
@@ -228,6 +228,29 @@ function endGame() {
   $('endStats').innerHTML = cells.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
   setTimeout(() => { if (state === 'end') show('end'); }, g.mode === 'ffa' ? 1100 : 600);
 }
+
+// ---------- part cards ----------
+// Three cards wait on screen, without stopping the game, until one is picked.
+function showParts() {
+  const box = $('parts'), p = g && g.player, offer = state === 'play' && p && p.alive ? p.offer : null;
+  box.innerHTML = ''; box.classList.toggle('hidden', !offer); ui.cardsY = 0; $('toasts').style.top = '';
+  if (!offer) return;
+  offer.forEach((id, i) => {
+    const b = document.createElement('button'), pc = document.createElement('canvas'); b.className = 'part'; pc.width = 128; pc.height = 96;
+    b.append(pc); b.insertAdjacentHTML('beforeend', `<span><b>${ui.touchMode ? '' : `<i>${i + 1}</i>`}${PARTS[id].name}</b><small>${PARTS[id].desc}</small></span>`);
+    b.onclick = () => pickPart(i); box.append(b);
+    previewTank(pc, p.chassis, p.paint, p.tier, p.team ?? undefined, { ...p.parts, [id]: true });
+  });
+  placeParts();
+}
+function placeParts() {
+  const box = $('parts'); if (box.classList.contains('hidden')) return;
+  const narrow = V.w < 600, short = V.h < 500, team = g.mode !== 'ffa';
+  box.className = narrow ? 'narrow' : short ? 'short' : '';
+  box.style.top = (narrow ? 172 + (team ? 48 : 0) : short ? (team ? 54 : 8) : team ? 56 : g.twist ? 34 : 12) + 'px';
+  ui.cardsY = box.getBoundingClientRect().bottom; $('toasts').style.top = ui.cardsY + 10 + 'px'; // medals show below the cards
+}
+function pickPart(i) { const p = g.player; if (state === 'play' && p && p.offer && fitPart(g, p, p.offer[i])) showParts(); }
 
 // ---------- achievements ----------
 function unlockAch(id) {
@@ -309,6 +332,7 @@ function handleEvents() {
           writeSave(save);
         }
         if (t === p) {
+          showParts();
           save.stats.deaths++; roundStats.killedBy = k ? `${k.name} (${TIER_NAMES[k.tier]} ${CHASSIS[k.chassis].name})` : null;
           ui.shake = 18; writeSave(save);
           // killcam: the camera follows whoever destroyed you for a moment before the end screen / respawn
@@ -318,6 +342,9 @@ function handleEvents() {
         }
         break;
       }
+      case 'offer': if (e.t === p && state === 'play') { showParts(); sfx.coin(); } break;
+      case 'part': if (e.t === p) { burst(p.x, p.y, 18, '#ffb347', 200, 4, 0.5); floater(p.x, p.y - p.r - 14, PARTS[e.id].name, '#ffb347', 18); if (state === 'play') sfx.tierUp(); } break;
+      case 'blast': if (near(e.x, e.y)) ui.particles.push({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.22, max: 0.22, c: 'rgba(255,120,50,0.4)', s: 34, grow: true }); break;
       case 'tierUp':
         if (e.t === p) { banner(`${TIER_NAMES[e.tier]} hull!`, 'More armour and firepower' + (e.tier === 3 ? ' · twin cannons' : ''), '#ffe066', 2.5); if (state === 'play') sfx.tierUp(); burst(p.x, p.y, 30, '#ffe066', 250, 4, 0.7); }
         break;
@@ -337,7 +364,7 @@ function handleEvents() {
         if (state === 'play') sfx.capture();
         break;
       case 'spawn':
-        if (e.t === p) { roundStats.lifeStart = g.time; }
+        if (e.t === p) { roundStats.lifeStart = g.time; showParts(); }
         break;
       case 'roundOver':
         if (state === 'play') endGame();
@@ -353,6 +380,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'escape' || k === 'p') { if (state === 'play') pause(); else if (state === 'pause') resume(); return; }
   if (k === 'm') { toggleMute(); return; }
   if (k === 'e' && state === 'play') { autoFire = !autoFire; $('btnAuto').classList.toggle('on', autoFire); return; }
+  if (state === 'play' && (k === '1' || k === '2' || k === '3')) { pickPart(+k - 1); return; }
   if (k === 'enter' && state === 'end') { startGame(playingDaily); return; }
   if (k === ' ' && state === 'play') e.preventDefault();
   keys.add(k);
